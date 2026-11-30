@@ -76,7 +76,10 @@ export function PRList({ onSelect, selectedPr }: Props) {
           refreshed[refreshedIndex] = mergeActivatedPr(pinned, refreshed[refreshedIndex])
           return refreshed
         })
-        setRepoFilter(msg.defaultRepo ?? 'all')
+        const hasDefaultRepo = Boolean(
+          msg.defaultRepo && msg.prs.some((pr) => `${pr.owner}/${pr.repo}` === msg.defaultRepo),
+        )
+        setRepoFilter(hasDefaultRepo && msg.defaultRepo ? msg.defaultRepo : 'all')
         setListStatus(msg.listStatus ?? null)
         if (msg.listStatus) {
           setSearchScope(msg.listStatus.searchScope)
@@ -140,6 +143,8 @@ export function PRList({ onSelect, selectedPr }: Props) {
     return cleanup
   }, [])
 
+  const currentRepo = listStatus?.currentRepo?.trim() || undefined
+
   const repos = useMemo(() => {
     const seen = new Set<string>()
     const list: string[] = []
@@ -150,8 +155,12 @@ export function PRList({ onSelect, selectedPr }: Props) {
         list.push(key)
       }
     }
-    return list.sort()
-  }, [prs])
+    const sorted = list.sort()
+    if (searchScope !== 'currentRepo' && currentRepo) {
+      return [currentRepo, ...sorted.filter((repo) => repo !== currentRepo)]
+    }
+    return sorted
+  }, [prs, searchScope, currentRepo])
 
   useEffect(() => {
     if (repoFilter !== 'all' && !repos.includes(repoFilter)) setRepoFilter('all')

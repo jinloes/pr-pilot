@@ -115,9 +115,10 @@ export function PRListControls({
             </SelectItem>
             {repos.map((repo) => {
               const count = prs.filter((pr) => `${pr.owner}/${pr.repo}` === repo).length
+              const isCurrent = searchScope !== 'currentRepo' && listStatus?.currentRepo?.trim() === repo
               return (
                 <SelectItem key={repo} value={repo} className="text-xs font-mono">
-                  {repo} ({count})
+                  {repo} ({count}{isCurrent ? ' · current' : ''})
                 </SelectItem>
               )
             })}
