@@ -1,11 +1,54 @@
+import * as fs from 'fs';
+import * as path from 'path';
 import type { ActivePR, ViewState } from './extensionTypes';
 import type { SidecarClient } from './sidecar';
 
 export interface WorktreeDependencies {
     client: () => SidecarClient;
     workingDir: () => string;
+    workspaceDirs?: () => string[];
     githubBaseUrl: () => string;
     push: (state: ViewState, message: object) => void;
+}
+
+const SAFE_REPO_SEGMENT = /^[A-Za-z0-9._-]+$/;
+
+/** Lists deduplicated local candidate directories for a PR repo: primary, other workspace folders, and sibling `<parent>/<repo>`. */
+export function candidateRepoDirs(primaryDir: string, workspaceDirs: string[], repo: string): string[] {
+    const seen = new Set<string>();
+    const candidates: string[] = [];
+    const add = (raw: string | undefined): void => {
+        if (!raw?.trim()) return;
+        const normalized = path.resolve(raw);
+        if (!seen.has(normalized)) {
+            seen.add(normalized);
+            candidates.push(raw);
+        }
+    };
+    add(primaryDir);
+    for (const dir of workspaceDirs) {
+        add(dir);
+    }
+    if (
+        primaryDir?.trim()
+        && repo
+        && repo !== '.'
+        && repo !== '..'
+        && SAFE_REPO_SEGMENT.test(repo)
+    ) {
+        const parent = path.dirname(path.resolve(primaryDir));
+        const sibling = path.resolve(parent, repo);
+        if (path.dirname(sibling) === parent) {
+            try {
+                if (fs.statSync(sibling).isDirectory()) {
+                    add(sibling);
+                }
+            } catch {
+                // Sibling directory does not exist or is unreadable.
+            }
+        }
+    }
+    return candidates;
 }
 
 function worktreeKey(pr: ActivePR): string {
@@ -59,13 +102,17 @@ export function createWorktreeOperations(deps: WorktreeDependencies): {
         bridgePrKey?: string,
     ): Promise<string> => {
         const fallback = deps.workingDir();
+        const extraDirs = deps.workspaceDirs?.() ?? [];
         const key = worktreeKey(pr);
         if (state.worktreeDir && state.worktreeKey === key) return state.worktreeDir;
-        if (!fallback) throw new Error('Open the pull request repository before starting a review or chat.');
+        const targetRepo = `${pr.owner}/${pr.repo}`;
+        if (!fallback && extraDirs.length === 0) {
+            throw new Error(`This pull request is in ${targetRepo}. Open ${targetRepo} and try again.`);
+        }
 
         if (state.worktreeCreation?.key === key) return state.worktreeCreation.promise;
         const epoch = state.worktreeEpoch;
-        const promise = createWorkingDir(state, pr, fallback, key, epoch, emitStatus, bridgePrKey);
+        const promise = createWorkingDir(state, pr, fallback, extraDirs, key, epoch, emitStatus, bridgePrKey);
         state.worktreeCreation = { key, promise };
         try {
             return await promise;
@@ -78,18 +125,32 @@ export function createWorktreeOperations(deps: WorktreeDependencies): {
         state: ViewState,
         pr: ActivePR,
         fallback: string,
+        extraDirs: string[],
         key: string,
         epoch: number,
         emitStatus: boolean,
         bridgePrKey?: string,
     ): Promise<string> {
         const client = deps.client();
-        const gitRoot = await client.findGitRoot(fallback);
-        const currentRepo = await client.detectRepo(fallback);
-        const sameRepo = currentRepo !== null
-            && currentRepo.toLowerCase() === `${pr.owner}/${pr.repo}`.toLowerCase();
-        if (!gitRoot || !sameRepo) {
-            throw new Error('Open the pull request repository before starting a review or chat.');
+        const targetRepo = `${pr.owner}/${pr.repo}`;
+        let gitRoot = '';
+        for (const candidate of candidateRepoDirs(fallback, extraDirs, pr.repo)) {
+            const candidateRoot = await client.findGitRoot(candidate);
+            if (!candidateRoot) continue;
+            const detected = await client.detectRepo(candidate);
+            if (detected !== null && detected.toLowerCase() === targetRepo.toLowerCase()) {
+                gitRoot = candidateRoot;
+                break;
+            }
+        }
+        if (!gitRoot) {
+            const currentRepo = fallback ? await client.detectRepo(fallback) : null;
+            if (currentRepo) {
+                throw new Error(
+                    `This pull request is in ${targetRepo}, which is not open (current repository: ${currentRepo}). Open ${targetRepo} and try again.`,
+                );
+            }
+            throw new Error(`This pull request is in ${targetRepo}. Open ${targetRepo} and try again.`);
         }
 
         if (emitStatus) {

@@ -286,6 +286,37 @@ describe('PRList', () => {
     expect(screen.getByRole('combobox', { name: 'Repository' })).toBeVisible()
   })
 
+  it('pins the current repository at 0 in cross-repo scopes and keeps All repos selected', async () => {
+    localStorage.setItem('pr-pilot:first-success-coach-shown', '1')
+    const user = userEvent.setup()
+    render(<PRList />)
+    hostMessage({
+      type: 'prListLoaded',
+      prs: [{ ...firstPr, number: 43, owner: 'acme', repo: 'infra' }],
+      defaultRepo: 'acme/platform',
+      listStatus: {
+        ...normalStatus,
+        searchScope: 'reviewRequested',
+        currentRepo: 'acme/platform',
+      },
+    })
+
+    const repoTrigger = screen.getByRole('combobox', { name: 'Repository' })
+    expect(repoTrigger).toHaveTextContent('All repos (1)')
+    repoTrigger.focus()
+    await user.keyboard('{ArrowDown}')
+
+    const options = screen.getAllByRole('option').map((option) => option.textContent)
+    expect(options).toEqual([
+      'All repos (1)',
+      'acme/platform (0 · current)',
+      'acme/infra (1)',
+    ])
+
+    await user.keyboard('{ArrowDown}{Enter}')
+    expect(screen.getByText('No pull requests in acme/platform')).toBeVisible()
+  })
+
   it('omits normal scope chrome and announces only actionable exceptions', () => {
     localStorage.setItem('pr-pilot:first-success-coach-shown', '1')
     render(<PRList />)

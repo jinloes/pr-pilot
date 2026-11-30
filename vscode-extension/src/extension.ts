@@ -522,6 +522,7 @@ function rememberedRepositoryInstructions(owner: string, repo: string): string {
 const worktreeOperations = createWorktreeOperations({
     client: () => sidecarClient,
     workingDir,
+    workspaceDirs: () => vscode.workspace.workspaceFolders?.map(folder => folder.uri.fsPath) ?? [],
     githubBaseUrl,
     push,
 });

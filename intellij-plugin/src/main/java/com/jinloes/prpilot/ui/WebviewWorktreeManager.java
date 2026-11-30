@@ -10,6 +10,15 @@ import com.jinloes.prpilot.services.IntellijGitHubService;
 import com.jinloes.prpilot.ui.WebviewBridgeMessages.PrWorktree;
 import com.jinloes.prpilot.util.LogRedactor;
 import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -17,21 +26,58 @@ import org.slf4j.LoggerFactory;
 final class WebviewWorktreeManager {
 
     private static final Logger log = LoggerFactory.getLogger(WebviewWorktreeManager.class);
+    private static final Pattern SAFE_REPO_SEGMENT = Pattern.compile("[A-Za-z0-9._-]+");
+
+    /** Safe user-facing worktree resolution failure whose message may be displayed directly. */
+    static final class WorktreeResolutionException extends IllegalStateException {
+        WorktreeResolutionException(String message) {
+            super(message);
+        }
+    }
 
     private final String projectPath;
     private final IntellijGitHubService ghSvc;
     private final GitWorktreeService worktreeService;
     private final WorktreeCoordinator<PrWorktree> worktrees;
+    private final Supplier<List<String>> openProjectPaths;
+    private final Function<String, String> repoDetector;
 
     WebviewWorktreeManager(
             String projectPath,
             IntellijGitHubService ghSvc,
             GitWorktreeService worktreeService,
             WorktreeCoordinator<PrWorktree> worktrees) {
+        this(projectPath, ghSvc, worktreeService, worktrees, List::of);
+    }
+
+    WebviewWorktreeManager(
+            String projectPath,
+            IntellijGitHubService ghSvc,
+            GitWorktreeService worktreeService,
+            WorktreeCoordinator<PrWorktree> worktrees,
+            Supplier<List<String>> openProjectPaths) {
+        this(
+                projectPath,
+                ghSvc,
+                worktreeService,
+                worktrees,
+                openProjectPaths,
+                ghSvc == null ? ignored -> null : ghSvc::detectCurrentRepo);
+    }
+
+    WebviewWorktreeManager(
+            String projectPath,
+            IntellijGitHubService ghSvc,
+            GitWorktreeService worktreeService,
+            WorktreeCoordinator<PrWorktree> worktrees,
+            Supplier<List<String>> openProjectPaths,
+            Function<String, String> repoDetector) {
         this.projectPath = projectPath;
         this.ghSvc = ghSvc;
         this.worktreeService = worktreeService;
         this.worktrees = worktrees;
+        this.openProjectPaths = openProjectPaths != null ? openProjectPaths : List::of;
+        this.repoDetector = repoDetector != null ? repoDetector : ignored -> null;
     }
 
     IntellijClaudeService resolve(PullRequest pr) {
@@ -47,18 +93,26 @@ final class WebviewWorktreeManager {
                 throw new IllegalStateException("The selected pull request changed.");
             }
             key = worktreeKey(pr.getNumber(), pr.getOwner(), pr.getRepo());
-            if (projectPath == null) {
-                throw new IllegalStateException(
-                        "Open the pull request repository before starting a review or chat.");
-            }
-            detectedRoot = worktreeService.findGitRoot(new File(projectPath));
-            String currentRepo = ghSvc.detectCurrentRepo(projectPath);
-            boolean sameRepo =
-                    currentRepo != null
-                            && currentRepo.equalsIgnoreCase(pr.getOwner() + "/" + pr.getRepo());
-            if (detectedRoot == null || !sameRepo) {
-                throw new IllegalStateException(
-                        "Open the pull request repository before starting a review or chat.");
+            detectedRoot = findMatchingGitRoot(pr.getOwner(), pr.getRepo());
+            if (detectedRoot == null) {
+                String targetRepo = pr.getOwner() + "/" + pr.getRepo();
+                String currentRepo = projectPath == null ? null : repoDetector.apply(projectPath);
+                if (currentRepo != null && !currentRepo.isBlank()) {
+                    throw new WorktreeResolutionException(
+                            "This pull request is in "
+                                    + targetRepo
+                                    + ", which is not open (current repository: "
+                                    + currentRepo
+                                    + "). Open "
+                                    + targetRepo
+                                    + " and try again.");
+                }
+                throw new WorktreeResolutionException(
+                        "This pull request is in "
+                                + targetRepo
+                                + ". Open "
+                                + targetRepo
+                                + " and try again.");
             }
             lease =
                     expectedEpoch == null
@@ -167,6 +221,73 @@ final class WebviewWorktreeManager {
                                 }
                             });
         }
+    }
+
+    File findMatchingGitRoot(String owner, String repo) {
+        if (owner == null || owner.isBlank() || repo == null || repo.isBlank()) {
+            return null;
+        }
+        String targetRepo = owner + "/" + repo;
+        List<String> openPaths = openProjectPaths.get();
+        for (String candidate : candidateRepoPaths(projectPath, openPaths, repo)) {
+            File root = worktreeService.findGitRoot(new File(candidate));
+            if (root == null) {
+                continue;
+            }
+            String detected = repoDetector.apply(candidate);
+            if (detected != null && detected.equalsIgnoreCase(targetRepo)) {
+                return root;
+            }
+        }
+        return null;
+    }
+
+    static List<String> candidateRepoPaths(
+            String primaryPath, List<String> openPaths, String repo) {
+        Set<String> seen = new LinkedHashSet<>();
+        List<String> candidates = new ArrayList<>();
+        addCandidate(candidates, seen, primaryPath);
+        if (openPaths != null) {
+            for (String path : openPaths) {
+                addCandidate(candidates, seen, path);
+            }
+        }
+        String sibling = resolveSiblingDirectory(primaryPath, repo);
+        if (sibling != null) {
+            addCandidate(candidates, seen, sibling);
+        }
+        return candidates;
+    }
+
+    private static void addCandidate(List<String> candidates, Set<String> seen, String rawPath) {
+        if (rawPath == null || rawPath.isBlank()) {
+            return;
+        }
+        String normalized = Path.of(rawPath).toAbsolutePath().normalize().toString();
+        if (seen.add(normalized)) {
+            candidates.add(rawPath);
+        }
+    }
+
+    private static String resolveSiblingDirectory(String primaryPath, String repo) {
+        if (primaryPath == null
+                || primaryPath.isBlank()
+                || repo == null
+                || repo.isBlank()
+                || ".".equals(repo)
+                || "..".equals(repo)
+                || !SAFE_REPO_SEGMENT.matcher(repo).matches()) {
+            return null;
+        }
+        Path parent = Path.of(primaryPath).toAbsolutePath().normalize().getParent();
+        if (parent == null) {
+            return null;
+        }
+        Path sibling = parent.resolve(repo).normalize();
+        if (!parent.equals(sibling.getParent()) || !Files.isDirectory(sibling)) {
+            return null;
+        }
+        return sibling.toString();
     }
 
     static IntellijClaudeService serviceForWorktree(File directory) {

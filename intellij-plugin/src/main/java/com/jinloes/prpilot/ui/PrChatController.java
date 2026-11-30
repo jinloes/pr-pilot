@@ -123,12 +123,12 @@ final class PrChatController {
                     "Worktree resolution for PR #{} failed",
                     pr.getNumber(),
                     LogRedactor.sanitize(e));
-            host.pushMessage(
-                    new ErrorMsg(
-                            "chatError",
-                            key,
-                            "Unable to create an isolated pull request worktree."
-                                    + " Open the PR repository and try again."));
+            String userMessage =
+                    e instanceof WebviewWorktreeManager.WorktreeResolutionException
+                            ? e.getMessage()
+                            : "Unable to create an isolated pull request worktree."
+                                    + " Open the PR repository and try again.";
+            host.pushMessage(new ErrorMsg("chatError", key, userMessage));
             synchronized (hostLock) {
                 if (isCurrentChatLocked(key, selectionRevisionSnapshot, chatId)) {
                     activeChatService = host.defaultService();

@@ -127,6 +127,12 @@ class ReviewPromptsTest {
                     .contains("Recommend cursor or keyset paging only when the API supports it")
                     .contains("  - Deferred authorization:")
                     .contains("A tracked deferral does not make it safe to ship")
+                    .contains("lifecycle-status filter")
+                    .contains("grep across packages in the worktree")
+                    .contains("embedded error field")
+                    .contains("- Unlocalized user-facing copy:")
+                    .contains(
+                            "reachable for multiple locales and returns the literal string untranslated")
                     .contains("Silently discarded records")
                     .contains("counting is not enough")
                     .contains("fail closed on a malformed entry")

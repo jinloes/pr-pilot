@@ -538,15 +538,16 @@ final class WebviewReviewController {
                     panel.activeReviewOperationId = null;
                 }
             }
+            String userMessage =
+                    e instanceof WebviewWorktreeManager.WorktreeResolutionException
+                            ? e.getMessage()
+                            : "Unable to create an isolated pull request worktree."
+                                    + " Open the PR repository and try again.";
             panel.publishIfCurrentGeneration(
                     key,
                     reviewRevision,
                     generationId,
-                    new ErrorMsg(
-                            "reviewError",
-                            key,
-                            "Unable to create an isolated pull request worktree."
-                                    + " Open the PR repository and try again."));
+                    new ErrorMsg("reviewError", key, userMessage));
             return;
         }
 

@@ -17,6 +17,7 @@ import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.fileEditor.OpenFileDescriptor;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.project.ProjectManager;
 import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.testFramework.LightVirtualFile;
@@ -61,6 +62,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
@@ -326,7 +328,11 @@ public class WebviewPanel implements Disposable {
                         this::readDeepSettingsIdentity);
         this.worktreeManager =
                 new WebviewWorktreeManager(
-                        project.getBasePath(), ghSvc, worktreeService, new WorktreeCoordinator<>());
+                        project.getBasePath(),
+                        ghSvc,
+                        worktreeService,
+                        new WorktreeCoordinator<>(),
+                        WebviewPanel::openProjectBasePaths);
         browser = JBCefBrowser.createBuilder().setOffScreenRendering(true).build();
         browserPanel = createBrowserHostPanel(browser.getComponent());
         bridgeQuery = JBCefJSQuery.create((JBCefBrowserBase) browser);
@@ -873,6 +879,19 @@ public class WebviewPanel implements Disposable {
                                 + StringEscapeUtils.escapeHtml4(detail));
             }
         }
+    }
+
+    private static List<String> openProjectBasePaths() {
+        List<String> paths = new ArrayList<>();
+        for (Project open : ProjectManager.getInstance().getOpenProjects()) {
+            if (open != null && !open.isDisposed()) {
+                String basePath = open.getBasePath();
+                if (StringUtils.isNotBlank(basePath)) {
+                    paths.add(basePath);
+                }
+            }
+        }
+        return paths;
     }
 
     private void notifyEditorOpenInfo(String content) {
