@@ -279,6 +279,101 @@ class RepoGuidelinesReaderTest {
                                     new File(tempDir.toFile(), "nope"), List.of("AGENTS.md")))
                     .isEmpty();
         }
+
+        @Test
+        void followsAtPathImportsSafelyAndDeduplicates() throws IOException {
+            write(
+                    ".claude/rules/mp-rules.md",
+                    "- Follow @.review/ai-agent/coding-pattern.md and @.review/ai-agent/style.md.\n"
+                            + "- Ignore @../outside.md and @/etc/passwd and @missing.md");
+            write(
+                    ".review/ai-agent/coding-pattern.md",
+                    "Use shared exceptions.\nSee @./nested-rules.md");
+            write(
+                    ".review/ai-agent/nested-rules.md",
+                    "Nested rule body.\nCycle @.claude/rules/mp-rules.md");
+            write(".review/ai-agent/style.md", "Style rules.");
+
+            String result = RepoGuidelinesReader.read(tempDir.toFile(), List.of());
+
+            assertThat(result)
+                    .contains("## .claude/rules/mp-rules.md")
+                    .contains("## .review/ai-agent/coding-pattern.md\nUse shared exceptions.")
+                    .contains("## .review/ai-agent/nested-rules.md\nNested rule body.")
+                    .contains("## .review/ai-agent/style.md\nStyle rules.");
+            assertThat(result).containsOnlyOnce("## .claude/rules/mp-rules.md");
+        }
+
+        @Test
+        void skipsSymlinkedImportTargets() throws IOException {
+            outsideFile = Files.createTempFile(tempDir.getParent(), "outside-import", ".md");
+            Files.writeString(outsideFile, "outside secret");
+            write(".claude/rules/rules.md", "Read @.review/linked.md");
+            Files.createDirectories(tempDir.resolve(".review"));
+            try {
+                Files.createSymbolicLink(tempDir.resolve(".review/linked.md"), outsideFile);
+            } catch (UnsupportedOperationException | IOException | SecurityException e) {
+                Assumptions.abort("Symbolic links are unavailable: " + e.getMessage());
+            }
+
+            String result = RepoGuidelinesReader.read(tempDir.toFile(), List.of());
+
+            assertThat(result).contains("## .claude/rules/rules.md");
+            assertThat(result).doesNotContain("outside secret");
+        }
+    }
+
+    @Nested
+    class ExtractPathImports {
+
+        @Test
+        void extractsProseAndBacktickImportsAndSkipsCodeBlocksEmailsAndAnnotations() {
+            String markdown =
+                    """
+                    - Read @.review/ai-agent/architecture.md for context.
+                    - Follow `@.review/ai-agent/coding-pattern.md` and @.review/ai-agent/style.md.
+                    - Contact dev@example.com or use @Override and @types/node.
+                    - Reject @/etc/passwd, @~/secret.md, and @C:\\secret.md.
+                    ```markdown
+                    Inside fence @.review/ai-agent/ignored.md
+                    ```
+                    ~~~
+                    Inside tilde fence @.review/ai-agent/ignored-tilde.md
+                    ~~~
+                    Duplicate @.review/ai-agent/style.md
+                    """;
+
+            assertThat(RepoGuidelinesReader.extractPathImports(markdown))
+                    .containsExactly(
+                            ".review/ai-agent/architecture.md",
+                            ".review/ai-agent/coding-pattern.md",
+                            ".review/ai-agent/style.md");
+        }
+    }
+
+    @Nested
+    class CandidateImportPaths {
+
+        @Test
+        void resolvesExplicitRelativeAndRootFallbackAndRejectsEscapes() {
+            assertThat(
+                            RepoGuidelinesReader.candidateImportPaths(
+                                    ".claude/rules/mp-rules.md", ".review/ai-agent/style.md"))
+                    .containsExactly(
+                            ".claude/rules/.review/ai-agent/style.md", ".review/ai-agent/style.md");
+            assertThat(RepoGuidelinesReader.candidateImportPaths("sub/CLAUDE.md", "./local.md"))
+                    .containsExactly("sub/local.md");
+            assertThat(
+                            RepoGuidelinesReader.candidateImportPaths(
+                                    "sub/CLAUDE.md", "../shared/rules.md"))
+                    .containsExactly("shared/rules.md");
+            assertThat(
+                            RepoGuidelinesReader.candidateImportPaths(
+                                    "sub/CLAUDE.md", "../../outside.md"))
+                    .isEmpty();
+            assertThat(RepoGuidelinesReader.candidateImportPaths("AGENTS.md", "/etc/passwd"))
+                    .isEmpty();
+        }
     }
 
     private static void deleteTree(Path root) throws IOException {

@@ -44,6 +44,18 @@ public final class RepoGuidelinesReader {
     /** Cap on total guidance bytes fed to the prompt so a large doc can't blow up the context. */
     static final int MAX_GUIDELINES_BYTES = 6000;
 
+    /** Maximum recursive depth when following {@code @path} imports from guidance files. */
+    static final int MAX_IMPORT_DEPTH = 3;
+
+    /** Maximum number of files loaded via {@code @path} imports in a single guidance pass. */
+    static final int MAX_IMPORTED_FILES = 20;
+
+    private static final Pattern PATH_IMPORT =
+            Pattern.compile("(?<![A-Za-z0-9._%+-])@([^\\s\"'()\\[\\]<>`]+)");
+    private static final Pattern FILE_EXTENSION = Pattern.compile(".+\\.[A-Za-z0-9]{1,10}$");
+    private static final Pattern WINDOWS_DRIVE = Pattern.compile("^[A-Za-z]:.*");
+    private static final String TRAILING_PUNCTUATION = ".,;:!?";
+
     private static final int MAX_FILES_SCANNED = 5000;
     private static final int MAX_DEPTH = 8;
     private static final String TRUNCATION_MARKER = "\n...(truncated)";
@@ -82,43 +94,198 @@ public final class RepoGuidelinesReader {
         }
         patterns.addAll(DEFAULT_GUIDANCE_GLOBS);
         StringBuilder sb = new StringBuilder();
-        int total = 0;
+        int[] state = {0, 0}; // [totalBytes, importedFiles]
+        Set<String> seen = new LinkedHashSet<>();
         for (String rel : resolvePaths(root.toFile(), new ArrayList<>(patterns))) {
-            if (total >= MAX_GUIDELINES_BYTES) {
+            if (state[0] >= MAX_GUIDELINES_BYTES) {
                 break;
             }
-            Path file = root.resolve(rel).normalize();
-            if (!isContainedRegularFile(root, file)) {
-                continue;
-            }
-            try {
-                String content = Files.readString(file).trim();
-                if (content.isEmpty()) {
-                    continue;
-                }
-                String separator = sb.length() == 0 ? "" : "\n\n";
-                String header = "## " + rel + "\n";
-                int remaining = MAX_GUIDELINES_BYTES - total;
-                int framingBytes = utf8Length(separator) + utf8Length(header);
-                if (framingBytes >= remaining) {
-                    break;
-                }
-                int contentLimit = remaining - framingBytes;
-                int contentBytes = utf8Length(content);
-                if (contentBytes > contentLimit) {
-                    content = truncateUtf8(content, contentLimit);
-                    contentBytes = utf8Length(content);
-                }
-                if (content.isEmpty()) {
-                    break;
-                }
-                sb.append(separator).append(header).append(content);
-                total += framingBytes + contentBytes;
-            } catch (IOException e) {
-                // unreadable — skip
-            }
+            appendGuidanceFile(root, rel, 0, seen, state, sb);
         }
         return sb.toString();
+    }
+
+    private static void appendGuidanceFile(
+            Path root, String rel, int depth, Set<String> seen, int[] state, StringBuilder sb) {
+        if (state[0] >= MAX_GUIDELINES_BYTES || !seen.add(rel)) {
+            return;
+        }
+        Path file = root.resolve(rel).normalize();
+        if (!isContainedRegularFile(root, file)) {
+            return;
+        }
+        String rawContent;
+        try {
+            rawContent = Files.readString(file).trim();
+        } catch (IOException e) {
+            return;
+        }
+        if (rawContent.isEmpty()) {
+            return;
+        }
+        String content = rawContent;
+        String separator = sb.length() == 0 ? "" : "\n\n";
+        String header = "## " + rel + "\n";
+        int remaining = MAX_GUIDELINES_BYTES - state[0];
+        int framingBytes = utf8Length(separator) + utf8Length(header);
+        if (framingBytes >= remaining) {
+            return;
+        }
+        int contentLimit = remaining - framingBytes;
+        int contentBytes = utf8Length(content);
+        if (contentBytes > contentLimit) {
+            content = truncateUtf8(content, contentLimit);
+            contentBytes = utf8Length(content);
+        }
+        if (content.isEmpty()) {
+            return;
+        }
+        sb.append(separator).append(header).append(content);
+        state[0] += framingBytes + contentBytes;
+
+        if (state[0] >= MAX_GUIDELINES_BYTES
+                || depth >= MAX_IMPORT_DEPTH
+                || state[1] >= MAX_IMPORTED_FILES) {
+            return;
+        }
+        for (String rawImport : extractPathImports(rawContent)) {
+            if (state[0] >= MAX_GUIDELINES_BYTES || state[1] >= MAX_IMPORTED_FILES) {
+                break;
+            }
+            for (String candidateRel : candidateImportPaths(rel, rawImport)) {
+                if (seen.contains(candidateRel)) {
+                    break;
+                }
+                Path candidate = root.resolve(candidateRel).normalize();
+                if (isContainedRegularFile(root, candidate)) {
+                    state[1]++;
+                    appendGuidanceFile(root, candidateRel, depth + 1, seen, state, sb);
+                    break;
+                }
+            }
+        }
+    }
+
+    /**
+     * Extracts {@code @path} file references from Markdown guidance, skipping fenced code blocks,
+     * email addresses, bare annotations (no file extension), and absolute/home/backslash paths.
+     */
+    static List<String> extractPathImports(String content) {
+        if (StringUtils.isBlank(content)) {
+            return List.of();
+        }
+        LinkedHashSet<String> imports = new LinkedHashSet<>();
+        boolean inFence = false;
+        String fenceMarker = "";
+        for (String line : content.split("\\R")) {
+            String trimmed = line.stripLeading();
+            if (!inFence) {
+                if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
+                    inFence = true;
+                    fenceMarker = trimmed.substring(0, 3);
+                    continue;
+                }
+            } else {
+                if (trimmed.startsWith(fenceMarker)) {
+                    inFence = false;
+                    fenceMarker = "";
+                }
+                continue;
+            }
+            var matcher = PATH_IMPORT.matcher(line);
+            while (matcher.find()) {
+                String candidate = stripTrailingPunctuation(matcher.group(1));
+                if (isSafeImportToken(candidate)) {
+                    imports.add(candidate);
+                }
+            }
+        }
+        return new ArrayList<>(imports);
+    }
+
+    /**
+     * Resolves a raw {@code @path} token referenced from {@code sourcePath} into normalized,
+     * repo-relative candidate paths that cannot escape the repository root. Explicit relative
+     * tokens ({@code ./} or {@code ../}) resolve only against {@code sourcePath}'s directory;
+     * unprefixed tokens try {@code sourcePath}'s directory first and then the repository root.
+     */
+    static List<String> candidateImportPaths(String sourcePath, String rawImport) {
+        if (!isSafeImportToken(rawImport)) {
+            return List.of();
+        }
+        String parent = "";
+        if (sourcePath != null) {
+            int slash = sourcePath.lastIndexOf('/');
+            if (slash > 0) {
+                parent = sourcePath.substring(0, slash);
+            }
+        }
+        boolean explicitRelative = rawImport.startsWith("./") || rawImport.startsWith("../");
+        LinkedHashSet<String> candidates = new LinkedHashSet<>();
+        if (explicitRelative) {
+            String resolved =
+                    normalizeRelativePath(parent.isEmpty() ? rawImport : parent + "/" + rawImport);
+            if (resolved != null) {
+                candidates.add(resolved);
+            }
+            return new ArrayList<>(candidates);
+        }
+        if (!parent.isEmpty()) {
+            String parentResolved = normalizeRelativePath(parent + "/" + rawImport);
+            if (parentResolved != null) {
+                candidates.add(parentResolved);
+            }
+        }
+        String rootResolved = normalizeRelativePath(rawImport);
+        if (rootResolved != null) {
+            candidates.add(rootResolved);
+        }
+        return new ArrayList<>(candidates);
+    }
+
+    private static String stripTrailingPunctuation(String token) {
+        int end = token.length();
+        while (end > 0 && TRAILING_PUNCTUATION.indexOf(token.charAt(end - 1)) >= 0) {
+            end--;
+        }
+        return token.substring(0, end);
+    }
+
+    private static boolean isSafeImportToken(String token) {
+        if (StringUtils.isBlank(token)
+                || token.startsWith("/")
+                || token.startsWith("~")
+                || token.indexOf('\\') >= 0
+                || WINDOWS_DRIVE.matcher(token).matches()) {
+            return false;
+        }
+        int slash = token.lastIndexOf('/');
+        String fileName = slash >= 0 ? token.substring(slash + 1) : token;
+        return FILE_EXTENSION.matcher(fileName).matches();
+    }
+
+    static String normalizeRelativePath(String path) {
+        if (StringUtils.isBlank(path)
+                || path.startsWith("/")
+                || path.indexOf('\\') >= 0
+                || WINDOWS_DRIVE.matcher(path).matches()) {
+            return null;
+        }
+        Deque<String> segments = new ArrayDeque<>();
+        for (String segment : path.split("/")) {
+            if (segment.isEmpty() || ".".equals(segment)) {
+                continue;
+            }
+            if ("..".equals(segment)) {
+                if (segments.isEmpty()) {
+                    return null;
+                }
+                segments.removeLast();
+            } else {
+                segments.addLast(segment);
+            }
+        }
+        return segments.isEmpty() ? null : String.join("/", segments);
     }
 
     /**

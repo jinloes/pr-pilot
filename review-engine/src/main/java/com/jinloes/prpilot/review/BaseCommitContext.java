@@ -457,28 +457,99 @@ final class BaseCommitContext {
             List<Blob> selected =
                     selectGuidance(parseTree(tree.output()), changedPaths, configuredGlobs);
             StringBuilder sb = new StringBuilder();
-            int total = 0;
+            int[] state = {0, 0}; // [totalBytes, importedFiles]
+            Set<String> seen = new LinkedHashSet<>();
             for (Blob blob : selected) {
-                if (total >= MAX_GUIDELINES_BYTES) break;
-                if (blob.size() > MAX_BLOB_BYTES) continue;
-                String content = readBlob(repoDir, blob, deadline);
-                if (content == null || content.isEmpty()) continue;
-                String separator = sb.length() == 0 ? "" : "\n\n";
-                String header = "## " + blob.path() + "\n";
-                int remaining = MAX_GUIDELINES_BYTES - total;
-                int framing = utf8Length(separator) + utf8Length(header);
-                if (framing >= remaining) break;
-                if (utf8Length(content) > remaining - framing) {
-                    content = RepoGuidelinesReader.truncateUtf8(content, remaining - framing);
-                }
-                if (content.isEmpty()) break;
-                sb.append(separator).append(header).append(content);
-                total += framing + utf8Length(content);
+                if (state[0] >= MAX_GUIDELINES_BYTES) break;
+                appendGuidanceBlob(repoDir, baseSha, blob, 0, seen, state, sb, deadline);
             }
             return sb.toString();
         } catch (IOException | TimeoutException e) {
             log.warn("Could not read base-commit guidance; continuing without it", e);
             return "";
+        }
+    }
+
+    private void appendGuidanceBlob(
+            File repoDir,
+            String baseSha,
+            Blob blob,
+            int depth,
+            Set<String> seen,
+            int[] state,
+            StringBuilder sb,
+            Deadline deadline)
+            throws IOException, TimeoutException, InterruptedException {
+        if (state[0] >= MAX_GUIDELINES_BYTES
+                || blob.size() > MAX_BLOB_BYTES
+                || !seen.add(blob.path())) {
+            return;
+        }
+        String rawContent = readBlob(repoDir, blob, deadline);
+        if (rawContent == null || rawContent.isEmpty()) return;
+        String content = rawContent;
+        String separator = sb.length() == 0 ? "" : "\n\n";
+        String header = "## " + blob.path() + "\n";
+        int remaining = MAX_GUIDELINES_BYTES - state[0];
+        int framing = utf8Length(separator) + utf8Length(header);
+        if (framing >= remaining) return;
+        if (utf8Length(content) > remaining - framing) {
+            content = RepoGuidelinesReader.truncateUtf8(content, remaining - framing);
+        }
+        if (content.isEmpty()) return;
+        sb.append(separator).append(header).append(content);
+        state[0] += framing + utf8Length(content);
+
+        if (state[0] >= MAX_GUIDELINES_BYTES
+                || depth >= RepoGuidelinesReader.MAX_IMPORT_DEPTH
+                || state[1] >= RepoGuidelinesReader.MAX_IMPORTED_FILES) {
+            return;
+        }
+        List<String> rawImports = RepoGuidelinesReader.extractPathImports(rawContent);
+        if (rawImports.isEmpty()) return;
+
+        Map<String, List<String>> candidatesByImport = new LinkedHashMap<>();
+        LinkedHashSet<String> queryPaths = new LinkedHashSet<>();
+        for (String rawImport : rawImports) {
+            List<String> candidates =
+                    RepoGuidelinesReader.candidateImportPaths(blob.path(), rawImport);
+            if (candidates.isEmpty()) continue;
+            candidatesByImport.put(rawImport, candidates);
+            for (String candidate : candidates) {
+                if (!seen.contains(candidate)) {
+                    queryPaths.add(candidate);
+                }
+            }
+        }
+        if (queryPaths.isEmpty()) return;
+
+        List<String> args =
+                new ArrayList<>(List.of("ls-tree", "-r", "-z", "-l", "--full-tree", baseSha, "--"));
+        args.addAll(queryPaths);
+        GitOutput importTree = git(repoDir, deadline, args.toArray(String[]::new));
+        if (importTree.exitCode() != 0) return;
+
+        Map<String, Blob> blobsByPath = new LinkedHashMap<>();
+        for (Blob found : parseTree(importTree.output())) {
+            blobsByPath.putIfAbsent(found.path(), found);
+        }
+        for (List<String> candidates : candidatesByImport.values()) {
+            if (state[0] >= MAX_GUIDELINES_BYTES
+                    || state[1] >= RepoGuidelinesReader.MAX_IMPORTED_FILES) {
+                break;
+            }
+            for (String candidate : candidates) {
+                if (seen.contains(candidate)) {
+                    break;
+                }
+                Blob target = blobsByPath.get(candidate);
+                if (target != null) {
+                    state[1]++;
+                    appendGuidanceBlob(
+                            repoDir, baseSha, target, depth + 1, seen, state, sb, deadline);
+                    break;
+                }
+            }
         }
     }
 
