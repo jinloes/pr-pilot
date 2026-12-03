@@ -20,7 +20,11 @@ segments, and accepts only physically contained regular files. Its prompt cap is
 bytes and truncation stops at a Unicode code-point boundary; host code must not replace these checks
 with `File.isFile`, string-prefix containment, or UTF-16 `String.length()` accounting. Guidance from
 a PR-head worktree is also author-controlled, so hosts never read it and always send
-`repoGuidelines` blank.
+`repoGuidelines` blank. Both `BaseCommitContext` and `RepoGuidelinesReader` expand Markdown
+`@path` file imports referenced from loaded guidance files (bounded to `MAX_IMPORT_DEPTH = 3`,
+`MAX_IMPORTED_FILES = 20`, deduplicated, skipping fenced code blocks, emails, bare annotations, and
+absolute/escaping/symlinked paths; `BaseCommitContext` resolves imported blobs strictly from
+`baseSha` via `git ls-tree`).
 
 ### Review guidance, file history and call sites come from the base commit
 Hosts pass the GitHub-reported `baseSha` (`PrDetail.baseSha`, validated as a full hex object ID) on
