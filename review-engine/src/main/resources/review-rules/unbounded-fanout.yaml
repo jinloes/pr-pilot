@@ -2,8 +2,8 @@ name: unbounded-fanout
 description: >-
   Flags code where one unit of work (a request, handler, transaction, batch, message, or workflow
   turn) does work per element of a collection whose size grows with input, when the largest
-  allowed size can overrun a fixed budget that unit has, such as a deadline, a payload or
-  transaction size, or a workflow history limit.
+  allowed size can overrun a fixed budget that unit has, such as a deadline, a shared thread or
+  connection pool, a payload or transaction size, or a workflow history limit.
 trigger: >-
   The PR adds or changes a loop, stream, or bulk operation that makes a remote call, sends a
   signal, message, or event, writes a row, starts a task or child workflow, or schedules a timer
@@ -25,12 +25,15 @@ prompt: |
      the proto or Javadoc. Use Grep on the cap name to confirm it is enforced on this path.
      Record "unbounded" when nothing limits it.
   3. Identify the budget the unit actually has. Examples: a request or RPC deadline or timeout;
-     a downstream rate limit or connection pool; a database transaction, lock, or statement
-     size; a maximum batch size, message size, or payload size (for example Kafka message or
-     gRPC message limits); and an event-sourced workflow's history length, history size, or
-     per-turn command budget (for example Temporal, Cadence, or Durable Functions, where
-     Continue-As-New or an equivalent only runs at specific points). Read the framework calls
-     and config in the repository to confirm which budget applies.
+     a downstream rate limit, connection pool, or shared thread pool / executor (for example
+     ForkJoinPool.commonPool() or a bounded worker pool); a database transaction, lock, or
+     statement size; a maximum batch size, message size, or payload size (for example Kafka
+     message or gRPC message limits); and an event-sourced workflow's history length, history
+     size, or per-turn command budget (for example Temporal, Cadence, or Durable Functions, where
+     Continue-As-New or an equivalent only runs at specific points). Read the framework or
+     standard-library calls and config in the repository to confirm which budget applies
+     (standard-library calls with a fixed default pool, such as CompletableFuture.runAsync or
+     supplyAsync without an explicit Executor, establish ForkJoinPool.commonPool() directly).
   4. Report a finding only when the maximum from step 2 (including "unbounded") can plausibly
      overrun the budget from step 3, for example 5,000 rows times one signal each in a single
      workflow Update when history is limited and cannot be reset mid-Update. Do not report when

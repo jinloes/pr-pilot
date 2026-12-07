@@ -93,9 +93,14 @@ final class WebviewPanelLifecycle {
             transition = transitionToSelection(null);
         }
         finishLifecycleTransition(transition);
+        panel.disposeBrowserController();
         panel.pendingIndexRecoveryRegistration.close();
         panel.resourceServer.stop();
-        Disposer.dispose(panel.bridgeQuery);
-        Disposer.dispose(panel.browser);
+        if (panel.bridgeQuery != null) {
+            Disposer.dispose(panel.bridgeQuery);
+        }
+        if (panel.browser != null) {
+            Disposer.dispose(panel.browser);
+        }
     }
 }

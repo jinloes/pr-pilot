@@ -6,58 +6,50 @@ Operational guide for coding agents working in this repository.
 
 - `AGENTS.md` (this file): workflow, testing, coding conventions, and cross-host sync obligations.
   Loaded on every turn — keep under 10,000 LF bytes (`scripts/agent-docs.mjs` enforces this).
-- `ARCHITECTURE.md`: system boundaries, local data files, and an index of design constraints whose
-  full text lives in `docs/architecture/*.md` (settings live in `docs/architecture/settings.md`).
+- `ARCHITECTURE.md`: system boundaries, local data files, and an index of design constraints in
+  `docs/architecture/*.md` (settings live in `docs/architecture/settings.md`).
 - `CODEMAP.md`: task entry points and cross-module paths, plus per-module maps in
-  `docs/codemap/*.md` listing implementation files and related tests.
-- Treat `AGENTS.md` files as the only agent instruction files in this repo. This root file applies
-  everywhere; `intellij-plugin/AGENTS.md`, `webview/AGENTS.md`, and `vscode-extension/AGENTS.md`
-  add rules for work inside those directories. Read the nested file before editing files under it.
-- Read `ARCHITECTURE.md` only when a change affects design or crosses module boundaries. Read
-  `CODEMAP.md` only when locating implementation and test files, then read just the relevant
+  `docs/codemap/*.md`.
+- Treat `AGENTS.md` files as the only agent instruction files in this repo (`intellij-plugin/`,
+  `webview/`, and `vscode-extension/` add directory rules — read the nested file before editing
+  there). Read `ARCHITECTURE.md` or `CODEMAP.md` only when needed, then open just the relevant
   `docs/architecture/*.md` or `docs/codemap/*.md` topic file.
 
 ## Context-window efficiency (264k budget)
 
-Keep the working set fit comfortably inside a **264k-token context window** after system/tool
-schemas and always-loaded instructions:
+Keep the working set comfortably inside a **264k-token context window**:
 
-- Scope reads and searches: prefer narrow directory/glob searches and `view_range` on legacy large
-  files instead of loading whole suites or unrelated modules. `.ignore` hides build, staged,
-  report, and snapshot artifacts from ripgrep.
-- Filter inner-loop test runs before running full suites:
-  - JVM: `./gradlew :<module>:test --tests "*MyClassTest*"` (failures print full stack/assertion
-    diffs inline without `--info`).
+- Scope reads and searches: use narrow directory/glob searches and `view_range` on larger files.
+  `.ignore` hides build, staged, report, and snapshot artifacts from ripgrep.
+- Filter inner-loop test runs before full suites:
+  - JVM: `./gradlew :<module>:test --tests "*MyClassTest*"` (inline stack/assertion diffs).
   - VS Code extension: `npm --prefix vscode-extension run test:unit -- <name-substring>`
-    (add `--verbose` for full per-test `spec` output).
-  - Webview logic/UI: `npm --prefix webview run test:logic -- <name-substring>` or
+    (`--verbose` for full `spec` output).
+  - Webview: `npm --prefix webview run test:logic -- <name-substring>` or
     `npx --prefix webview vitest run src/components/Foo.test.tsx`.
-- Keep context sizes bounded (`scripts/agent-docs.mjs`, `scripts/file-budgets.mjs`, `scripts/verify.mjs`):
+- Keep sizes bounded (`scripts/agent-docs.mjs`, `scripts/file-budgets.mjs`,
+  `scripts/prompt-budgets.mjs`, `scripts/verify.mjs`):
   - **Doc caps (`agent-docs.mjs`):** `AGENTS.md` <= 10 KB, nested `*/AGENTS.md` <= 8 KB, topic docs
-    <= 20 KB, and total doc corpus <= 350 KB (prune stale prose rather than splitting forever).
-  - **Advisory code/test targets (`file-budgets.mjs`):** aim for source <= 32 KB and tests <= 20 KB
-    (`warnings` only, never build failures; `LEGACY_CEILINGS` quiets known larger files). Clean code
-    and cohesive design come first — split only along real responsibility seams, never artificially
-    to hit a byte count (going over or raising a baseline is fine when justified; use `view_range`
-    on larger files).
+    <= 20 KB, corpus <= 350 KB (prune stale prose rather than splitting forever).
+  - **Prompt caps (`prompt-budgets.mjs`):** hard LF-byte ceilings and anti-choreography lint on
+    `review-engine/src/main/resources/review-prompts/**` and `review-rules/**`.
+  - **Advisory code/test targets (`file-budgets.mjs`):** source <= 32 KB and tests <= 20 KB
+    (`warnings` only; `LEGACY_CEILINGS` quiets larger files). Split only along real responsibility
+    seams, never artificially (use `view_range` on larger files).
 
 ## Maintenance rule
 
-Update docs as part of each coding task:
+Update docs with each coding task:
 
-- Update `CODEMAP.md` or the matching `docs/codemap/*.md` module map when documented files, task
-  entry points, or cross-module paths change.
-- Record non-obvious constraints future code must respect as a `###` section in the matching
-  `docs/architecture/*.md` topic file, plus an index line under `ARCHITECTURE.md` "Key design
-  decisions".
-- Add new persisted settings to `docs/architecture/settings.md` (summary table and field notes).
-- Update `docs/architecture/local-data.md` (and `ARCHITECTURE.md` "Local data files" if new file
-  names are added) when persistent files change.
-- Update affected Mermaid sources under `diagrams/` (`architecture.md`,
-  `review-generation-sequence.md`, `pr-discovery-sequence.md`) and `diagrams/README.md` when code
-  changes alter depicted boundaries, persistence, or workflows.
-- Keep file/class inventories in `docs/codemap/*.md`, design rules in `docs/architecture/*.md`, and
-  each agent doc under 20,000 LF bytes (split topic files rather than growing them).
+- Update `CODEMAP.md` or `docs/codemap/*.md` when documented files or entry points change.
+- Record non-obvious constraints as a `###` section in `docs/architecture/*.md`, indexed under
+  `ARCHITECTURE.md` "Key design decisions".
+- Add new persisted settings to `docs/architecture/settings.md`.
+- Update `docs/architecture/local-data.md` (and `ARCHITECTURE.md` if file names change) when
+  persistent files change.
+- Update `diagrams/*.md` and `diagrams/README.md` when boundaries, persistence, or workflows change.
+- Keep file inventories in `docs/codemap/*.md`, design rules in `docs/architecture/*.md`, and each
+  topic doc under 20,000 LF bytes.
 
 ## Host parity obligations
 
@@ -95,24 +87,36 @@ capability advertised in `initialize`.
   1. No IntelliJ types in `core`, `github-engine`, or `review-engine`.
   2. Engine interface first, host wiring second.
   3. `webview/` stays host-neutral; `webview/src/bridge/types.ts` is the host↔UI contract.
-  4. Prefer retiring `MIRRORS` entries in `scripts/host-mirrors.mjs` (`host-mirrors.test.mjs`
-     enforces path existence; `verify.mjs` prints cross-host reminders) by moving shared logic into
-     an engine capability and deleting the TypeScript copy. Notifications (`reviews/status`,
-     `reviews/chunk`, `reviews/chatChunk`) remain listed because engine interfaces declare requests
-     only.
+  4. Prefer retiring `MIRRORS` entries in `scripts/host-mirrors.mjs` by moving shared logic into an
+     engine capability. Notifications (`reviews/status`, `reviews/chunk`, `reviews/chatChunk`)
+     remain listed because engine interfaces declare requests only.
+
+## Hybrid review harness
+
+Enforced by `scripts/prompt-budgets.mjs` and `HybridHarnessContractTest`:
+
+- **Contracts over choreography:** prompts specify evidence gates, untrusted-data boundaries, and
+  output schema — never blanket full-file read mandates, fixed sibling-file counts, declaration-only
+  read recipes, or fixed tool-wave counts.
+- **Bounded prompt prefix:** keep `review-prompts/**` within `prompt-budgets.mjs` ceilings; condense
+  existing prose or use trigger-gated `review-rules/*.yaml` rather than growing always-sent text.
+- **Provider system-prompt parity & meters:** replace vendor coding-agent system prompts across
+  Claude (`--system-prompt`), Copilot (`SystemMessageMode.REPLACE`), and Antigravity
+  (`excludeDefaultComponents: true`), exposing explicit session turn/tool budgets.
+- **Non-crowding hygiene:** rank `"issue"` above `"suggestion"`/`"note"` at equal severity and cap
+  non-`"issue"` hygiene suggestions (`MAX_HYGIENE_SUGGESTIONS`) so nits never crowd out bugs.
 
 ## Testing conventions
 
-Every code change must include tests for new/modified non-UI logic:
+Include tests for every new/modified non-UI method:
 
-1. Identify every changed non-UI method (service, utility, model, static helper).
+1. Cover happy, edge, and error paths on changed services, utilities, models, and static helpers.
 2. Widen `private` methods to package-private only when needed for tests (never `public`).
-3. Cover happy paths, edge cases, and error paths.
-4. Place JUnit 5 + AssertJ tests in `<module>/src/test/java/com/jinloes/prpilot/`, grouped by
+3. Place JUnit 5 + AssertJ tests in `<module>/src/test/java/com/jinloes/prpilot/`, grouped by
    `@Nested` classes named after the method under test.
-5. Prefer splitting large test classes (~20 KB) along logical areas into `<Class><Area>Test` files
-   sharing a package-private `<Class>TestSupport` when natural seams exist.
-6. Use `@BeforeEach`/`@AfterEach` + `Files.createTempDirectory`; never write to `~/.pr-pilot`.
+4. Split large test classes (~20 KB) along logical areas into `<Class><Area>Test` files sharing a
+   package-private `<Class>TestSupport` when natural seams exist.
+5. Use `@BeforeEach`/`@AfterEach` + `Files.createTempDirectory`; never write to `~/.pr-pilot`.
 
 ## Required verification commands
 

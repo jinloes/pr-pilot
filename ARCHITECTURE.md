@@ -35,6 +35,7 @@ Index non-obvious active constraints here; record each as a `###` section in the
 
 **Review pipeline** ([review-pipeline.md](docs/architecture/review-pipeline.md))
 
+- [Hybrid review harness](docs/architecture/review-pipeline.md#hybrid-review-harness)
 - [Boundary compatibility findings are evidence-gated](docs/architecture/review-pipeline.md#boundary-compatibility-findings-are-evidence-gated)
 - [Repository guidance confinement](docs/architecture/review-pipeline.md#repository-guidance-confinement)
 - [Review guidance, file history and call sites come from the base commit](docs/architecture/review-pipeline.md#review-guidance-file-history-and-call-sites-come-from-the-base-commit)
@@ -56,7 +57,7 @@ Index non-obvious active constraints here; record each as a `###` section in the
 - [Policy-aware reuse](docs/architecture/review-checklists.md#policy-aware-reuse)
 - [Downstream context](docs/architecture/review-checklists.md#downstream-context)
 - [Change-triggered checklists are deterministic and path-free](docs/architecture/review-checklists.md#change-triggered-checklists-are-deterministic-and-path-free)
-- [Review rules are trigger-gated and applied one agent per rule](docs/architecture/review-checklists.md#review-rules-are-trigger-gated-and-applied-one-agent-per-rule)
+- [Review rules are trigger-gated and applied in bounded agent batches](docs/architecture/review-checklists.md#review-rules-are-trigger-gated-and-applied-in-bounded-agent-batches)
 
 **Protobuf review** ([proto-review.md](docs/architecture/proto-review.md))
 

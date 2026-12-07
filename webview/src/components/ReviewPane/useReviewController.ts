@@ -225,6 +225,8 @@ export function useReviewController({
     chatHeight,
     renderedChatHeight,
     stateKind: state.kind,
+    qualityExpanded,
+    hasDeepSetup: Boolean(deepSetup && pr && deepSetup.prKey === prKey(pr)),
     paneRef,
     reviewBodyRef,
     chatHeightRef,

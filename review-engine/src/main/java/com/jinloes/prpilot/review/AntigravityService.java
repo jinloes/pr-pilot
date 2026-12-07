@@ -4,14 +4,13 @@ import com.jinloes.prpilot.model.ChatContext;
 import com.jinloes.prpilot.model.ChatMessage;
 import com.jinloes.prpilot.model.PRReviewRequest;
 import com.jinloes.prpilot.model.ReviewResult;
+import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -22,8 +21,10 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import org.apache.commons.io.IOUtils;
@@ -46,6 +47,13 @@ public class AntigravityService {
 
     private static final String STATUS_GENERATING = "Generating review…";
 
+    /**
+     * Caps simultaneous {@code agy} child processes per service so parallel pipeline stages
+     * (primary, hygiene, and up to {@code RULE_CONCURRENCY} rules) do not launch 5+ concurrent Go +
+     * Cortex runtimes and contend on local CPU/disk or upstream Cloud Code rate limits.
+     */
+    static final int MAX_CONCURRENT_PROCESSES = 3;
+
     private static final ExecutorService ioExecutor =
             Executors.newCachedThreadPool(
                     runnable -> {
@@ -57,7 +65,13 @@ public class AntigravityService {
     private final File workingDir;
     private final File projectDir;
     private final CancellationToken cancellationToken;
+    private final Semaphore processPermits;
     private final Set<Process> activeProcesses = ConcurrentHashMap.newKeySet();
+
+    private final Object workspaceScopeLock = new Object();
+    private int workspaceScopeDepth = 0;
+    private SharedWorkspace sharedReadWorkspace;
+    private SharedWorkspace sharedToolFreeWorkspace;
 
     public AntigravityService() {
         this(null, new CancellationToken());
@@ -68,12 +82,21 @@ public class AntigravityService {
     }
 
     public AntigravityService(String projectDir, CancellationToken cancellationToken) {
+        this(projectDir, cancellationToken, MAX_CONCURRENT_PROCESSES);
+    }
+
+    AntigravityService(
+            String projectDir, CancellationToken cancellationToken, int maxConcurrentProcesses) {
+        if (maxConcurrentProcesses < 1) {
+            throw new IllegalArgumentException("maxConcurrentProcesses must be >= 1");
+        }
         this.projectDir = StringUtils.isNotBlank(projectDir) ? new File(projectDir) : null;
         this.workingDir =
                 this.projectDir != null
                         ? this.projectDir
                         : new File(System.getProperty("user.home", "/"));
         this.cancellationToken = Objects.requireNonNull(cancellationToken);
+        this.processPermits = new Semaphore(maxConcurrentProcesses, true);
     }
 
     public ReviewResult reviewPR(
@@ -83,25 +106,27 @@ public class AntigravityService {
             BiConsumer<String, String> onChunk,
             boolean selfCritique)
             throws IOException, InterruptedException {
-        ReviewPassResult pass = reviewPass(request, model, onStatus, onChunk);
-        ReviewResult draft = pass.review();
-        if (!selfCritique) {
-            return CiFindingSuppressor.suppress(draft, request.getCiAnnotations());
-        }
-        onStatus.accept(ClaudeService.STATUS_REFINING);
-        try {
-            return CiFindingSuppressor.suppress(
-                    runReview(
-                            ReviewCritiquePrompts.buildCritiquePrompt(request, draft),
-                            model,
-                            onStatus,
-                            onChunk),
-                    request.getCiAnnotations());
-        } catch (InterruptedException interrupted) {
-            throw interrupted;
-        } catch (Exception e) {
-            log.warn("Antigravity self-critique pass failed; keeping first-pass review", e);
-            return CiFindingSuppressor.suppress(draft, request.getCiAnnotations());
+        try (Closeable ignored = selfCritique ? openWorkspaceScope() : () -> {}) {
+            ReviewPassResult pass = reviewPass(request, model, onStatus, onChunk);
+            ReviewResult draft = pass.review();
+            if (!selfCritique) {
+                return CiFindingSuppressor.suppress(draft, request.getCiAnnotations());
+            }
+            onStatus.accept(ClaudeService.STATUS_REFINING);
+            try {
+                return CiFindingSuppressor.suppress(
+                        runReview(
+                                ReviewCritiquePrompts.buildCritiquePrompt(request, draft),
+                                model,
+                                onStatus,
+                                onChunk),
+                        request.getCiAnnotations());
+            } catch (InterruptedException interrupted) {
+                throw interrupted;
+            } catch (Exception e) {
+                log.warn("Antigravity self-critique pass failed; keeping first-pass review", e);
+                return CiFindingSuppressor.suppress(draft, request.getCiAnnotations());
+            }
         }
     }
 
@@ -162,6 +187,67 @@ public class AntigravityService {
         cancellationToken.throwIfCancelled();
     }
 
+    /**
+     * Reuses at most one read-enabled and one tool-free {@link AntigravityIsolatedWorkspace} across
+     * every review pass inside the returned scope, avoiding repeated directory/junction setup on
+     * Windows and keeping the workspace path stable for upstream prompt-prefix caching. Calls
+     * outside a scope create and close an isolated workspace per invocation.
+     */
+    Closeable openWorkspaceScope() {
+        synchronized (workspaceScopeLock) {
+            workspaceScopeDepth++;
+        }
+        AtomicBoolean closed = new AtomicBoolean();
+        return () -> {
+            if (!closed.compareAndSet(false, true)) return;
+            SharedWorkspace readToRelease = null;
+            SharedWorkspace toolFreeToRelease = null;
+            synchronized (workspaceScopeLock) {
+                if (--workspaceScopeDepth <= 0) {
+                    workspaceScopeDepth = 0;
+                    readToRelease = sharedReadWorkspace;
+                    sharedReadWorkspace = null;
+                    toolFreeToRelease = sharedToolFreeWorkspace;
+                    sharedToolFreeWorkspace = null;
+                }
+            }
+            if (readToRelease != null) readToRelease.release();
+            if (toolFreeToRelease != null) toolFreeToRelease.release();
+        };
+    }
+
+    private WorkspaceLease acquireWorkspace(boolean allowReadTools)
+            throws IOException, InterruptedException {
+        cancellationToken.throwIfCancelled();
+        synchronized (workspaceScopeLock) {
+            if (workspaceScopeDepth > 0) {
+                SharedWorkspace existing =
+                        allowReadTools ? sharedReadWorkspace : sharedToolFreeWorkspace;
+                if (existing != null && existing.tryRetain()) {
+                    return new WorkspaceLease(existing.workspace, existing::release);
+                }
+                AntigravityIsolatedWorkspace created =
+                        createIsolatedWorkspace(projectDir, allowReadTools);
+                SharedWorkspace shared = new SharedWorkspace(created);
+                shared.tryRetain();
+                if (allowReadTools) {
+                    sharedReadWorkspace = shared;
+                } else {
+                    sharedToolFreeWorkspace = shared;
+                }
+                return new WorkspaceLease(created, shared::release);
+            }
+        }
+        AntigravityIsolatedWorkspace standalone =
+                createIsolatedWorkspace(projectDir, allowReadTools);
+        return new WorkspaceLease(standalone, standalone::close);
+    }
+
+    AntigravityIsolatedWorkspace createIsolatedWorkspace(File projectRoot, boolean allowReadTools)
+            throws IOException {
+        return AntigravityIsolatedWorkspace.create(projectRoot, allowReadTools);
+    }
+
     private ReviewResult runReview(
             String prompt,
             String model,
@@ -186,11 +272,15 @@ public class AntigravityService {
             boolean allowReadTools)
             throws IOException, InterruptedException {
         cancellationToken.throwIfCancelled();
+        long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
+        if (!processPermits.tryAcquire(timeoutMillis, TimeUnit.MILLISECONDS)) {
+            throw new IOException("Review timed out — provider pass exceeded its time limit.");
+        }
         Process process = null;
-        File stdoutFile = createOutputFile("agy-review-");
-        try (AntigravityIsolatedWorkspace workspace =
-                AntigravityIsolatedWorkspace.create(projectDir, allowReadTools)) {
-            process = buildProcess(workspace, stdoutFile, model);
+        try (WorkspaceLease workspaceLease = acquireWorkspace(allowReadTools)) {
+            cancellationToken.throwIfCancelled();
+            AntigravityIsolatedWorkspace workspace = workspaceLease.workspace();
+            process = buildProcess(workspace, model);
             activeProcesses.add(process);
             if (cancellationToken.isCancelled()) {
                 cancelCurrentRequest();
@@ -199,14 +289,21 @@ public class AntigravityService {
 
             String stdinPayload = AntigravityStreamParser.encodeUserPromptLine(prompt);
             Process finalProcess = process;
+            Path isolatedRoot = workspace.isolatedDir();
             CompletableFuture<String> stderrFuture = drainStderr(process);
             CompletableFuture<Void> stdinFuture =
                     CompletableFuture.runAsync(
                             () -> writeStdin(finalProcess, stdinPayload), ioExecutor);
+            CompletableFuture<AntigravityStreamParser.ParsedStream> stdoutFuture =
+                    CompletableFuture.supplyAsync(
+                            () -> readReviewStream(finalProcess, isolatedRoot, onStatus, onChunk),
+                            ioExecutor);
 
-            boolean finished = process.waitFor(timeoutMillis, TimeUnit.MILLISECONDS);
+            long remainingMillis =
+                    Math.max(1L, TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime()));
+            boolean finished = process.waitFor(remainingMillis, TimeUnit.MILLISECONDS);
             if (!finished) {
-                terminateProcess(process, stdinFuture, stderrFuture);
+                terminateProcess(process, stdinFuture, stdoutFuture, stderrFuture);
                 throw new IOException("Review timed out — provider pass exceeded its time limit.");
             }
             cancellationToken.throwIfCancelled();
@@ -214,21 +311,39 @@ public class AntigravityService {
             String stderr = awaitIo(stderrFuture, "read review stderr");
             if (exitCode != 0) {
                 stdinFuture.cancel(true);
-                AntigravityStreamParser.ErrorInfo errorInfo =
-                        AntigravityStreamParser.findErrorInfo(stdoutFile);
+                AntigravityStreamParser.ErrorInfo errorInfo = null;
+                try {
+                    errorInfo = awaitIo(stdoutFuture, "read review stdout").error();
+                } catch (IOException ignored) {
+                    // Fall back to exit code and stderr when stdout could not be read.
+                }
                 throw new IOException(formatExitFailure(exitCode, stderr, errorInfo));
             }
+            AntigravityStreamParser.ParsedStream parsed =
+                    awaitIo(stdoutFuture, "read review stdout");
             awaitIo(stdinFuture, "write the review prompt");
 
-            log.info(
-                    "agy stdout file: {} ({} bytes)",
-                    stdoutFile.getAbsolutePath(),
-                    stdoutFile.length());
-            return AntigravityStreamParser.parseStdoutFileToRaw(
-                    stdoutFile, workspace.isolatedDir(), stderr, onStatus, onChunk);
+            AntigravityStreamParser.Usage usage = parsed.usage();
+            if (usage != null) {
+                log.info(
+                        "agy review stream completed ({} chars, turns={}, inputTokens={}, cacheReadTokens={}, outputTokens={}, thinkingTokens={}, totalTokens={})",
+                        parsed.charsRead(),
+                        usage.numTurns(),
+                        usage.inputTokens(),
+                        usage.cacheReadTokens(),
+                        usage.outputTokens(),
+                        usage.thinkingTokens(),
+                        usage.totalTokens());
+            } else {
+                log.info("agy review stream completed ({} chars)", parsed.charsRead());
+            }
+            return AntigravityStreamParser.requireRawOutput(parsed, parsed.charsRead(), stderr);
         } finally {
-            cleanupProcess(process);
-            deleteOutputFile(stdoutFile);
+            try {
+                cleanupProcess(process);
+            } finally {
+                processPermits.release();
+            }
         }
     }
 
@@ -265,10 +380,16 @@ public class AntigravityService {
     private String runChat(String prompt, String model, Consumer<String> onChunk)
             throws IOException, InterruptedException {
         cancellationToken.throwIfCancelled();
+        long timeoutMillis = chatTimeoutMillis();
+        long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
+        if (!processPermits.tryAcquire(timeoutMillis, TimeUnit.MILLISECONDS)) {
+            throw new IOException("Chat timed out — agy did not finish within 10 minutes.");
+        }
         Process process = null;
-        try (AntigravityIsolatedWorkspace workspace =
-                AntigravityIsolatedWorkspace.create(projectDir, true)) {
-            process = buildProcess(workspace, null, model);
+        try (WorkspaceLease workspaceLease = acquireWorkspace(true)) {
+            cancellationToken.throwIfCancelled();
+            AntigravityIsolatedWorkspace workspace = workspaceLease.workspace();
+            process = buildProcess(workspace, model);
             activeProcesses.add(process);
             if (cancellationToken.isCancelled()) {
                 cancelCurrentRequest();
@@ -286,7 +407,9 @@ public class AntigravityService {
                     CompletableFuture.supplyAsync(
                             () -> readChatStream(finalProcess, isolatedRoot, onChunk), ioExecutor);
 
-            boolean finished = process.waitFor(chatTimeoutMillis(), TimeUnit.MILLISECONDS);
+            long remainingMillis =
+                    Math.max(1L, TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime()));
+            boolean finished = process.waitFor(remainingMillis, TimeUnit.MILLISECONDS);
             if (!finished) {
                 terminateProcess(process, stdinFuture, stdoutFuture, stderrFuture);
                 throw new IOException("Chat timed out — agy did not finish within 10 minutes.");
@@ -315,7 +438,11 @@ public class AntigravityService {
             awaitIo(stdinFuture, "write the chat prompt");
             return response;
         } finally {
-            cleanupProcess(process);
+            try {
+                cleanupProcess(process);
+            } finally {
+                processPermits.release();
+            }
         }
     }
 
@@ -328,8 +455,7 @@ public class AntigravityService {
         }
     }
 
-    Process buildProcess(AntigravityIsolatedWorkspace workspace, File stdoutFile, String model)
-            throws IOException {
+    Process buildProcess(AntigravityIsolatedWorkspace workspace, String model) throws IOException {
         String binary = findAntigravityBinary();
         boolean cmdShim = BinaryLocator.isWindowsBatchShim(binary);
         List<String> cmd =
@@ -344,9 +470,6 @@ public class AntigravityService {
         String userHome = System.getProperty("user.home", "/");
         pb.environment().put("HOME", userHome);
         BinaryLocator.putPathEnv(pb.environment(), userHome);
-        if (stdoutFile != null) {
-            pb.redirectOutput(stdoutFile);
-        }
         return pb.start();
     }
 
@@ -423,30 +546,6 @@ public class AntigravityService {
         return TimeUnit.MINUTES.toMillis(10);
     }
 
-    File createOutputFile(String prefix) throws IOException {
-        try {
-            return Files.createTempFile(
-                            prefix,
-                            ".ndjson",
-                            PosixFilePermissions.asFileAttribute(
-                                    PosixFilePermissions.fromString("rw-------")))
-                    .toFile();
-        } catch (UnsupportedOperationException e) {
-            return Files.createTempFile(prefix, ".ndjson").toFile();
-        }
-    }
-
-    private static void deleteOutputFile(File file) {
-        if (file == null) return;
-        try {
-            Files.deleteIfExists(file.toPath());
-        } catch (IOException e) {
-            log.warn(
-                    "Failed to delete temporary Antigravity output: {}",
-                    e.getClass().getSimpleName());
-        }
-    }
-
     private CompletableFuture<String> drainStderr(Process process) {
         return CompletableFuture.supplyAsync(
                 () -> {
@@ -457,6 +556,70 @@ public class AntigravityService {
                     }
                 },
                 ioExecutor);
+    }
+
+    private static AntigravityStreamParser.ParsedStream readReviewStream(
+            Process process,
+            Path isolatedRoot,
+            Consumer<String> onStatus,
+            BiConsumer<String, String> onChunk) {
+        try (var reader = new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8)) {
+            return AntigravityStreamParser.parseReviewStream(
+                    reader, isolatedRoot, onStatus, onChunk);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static final class SharedWorkspace {
+        private final AntigravityIsolatedWorkspace workspace;
+        private int refCount = 1;
+
+        SharedWorkspace(AntigravityIsolatedWorkspace workspace) {
+            this.workspace = workspace;
+        }
+
+        synchronized boolean tryRetain() {
+            if (refCount <= 0) {
+                return false;
+            }
+            refCount++;
+            return true;
+        }
+
+        void release() {
+            boolean shouldClose = false;
+            synchronized (this) {
+                if (--refCount == 0) {
+                    shouldClose = true;
+                }
+            }
+            if (shouldClose) {
+                workspace.close();
+            }
+        }
+    }
+
+    private static final class WorkspaceLease implements Closeable {
+        private final AntigravityIsolatedWorkspace workspace;
+        private final Runnable releaseAction;
+        private final AtomicBoolean closed = new AtomicBoolean();
+
+        WorkspaceLease(AntigravityIsolatedWorkspace workspace, Runnable releaseAction) {
+            this.workspace = workspace;
+            this.releaseAction = releaseAction;
+        }
+
+        AntigravityIsolatedWorkspace workspace() {
+            return workspace;
+        }
+
+        @Override
+        public void close() {
+            if (closed.compareAndSet(false, true)) {
+                releaseAction.run();
+            }
+        }
     }
 
     private static String readChatStream(

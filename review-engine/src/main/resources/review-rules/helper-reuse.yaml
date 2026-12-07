@@ -13,14 +13,16 @@ prompt: |
      included, that does a self-contained transformation instead of orchestration. Typical
      examples: exception or error to status/code conversion, enum or code mapping, proto/DTO
      conversion, page token or page size handling, time conversion, input validation, string
-     formatting. Skip trivial getters and one-line delegations. Exception-to-status methods
-     (returning a gRPC `Status`, `StatusException`, `StatusRuntimeException`, or an HTTP status)
-     are the most often duplicated: always grep the repository for other methods that return
-     the same type, even when the new method's mapping looks service-specific.
+     formatting. Skip trivial getters and one-line delegations. If <pr_diff> adds or
+     substantially changes no such transformation method, return an empty "lineComments" list
+     immediately without tool calls. Exception-to-status methods (returning a gRPC `Status`,
+     `StatusException`, `StatusRuntimeException`, or an HTTP status) are the most often
+     duplicated: always grep the repository for other methods that return the same type, even
+     when the new method's mapping looks service-specific.
   2. Evaluate every method on that list on its own. Finding a duplicate for one method does not
-     finish the task; keep going until each method has its own verdict. For each one, search the
-     working directory for an existing equivalent. Do all of these before concluding that none
-     exists:
+     finish the task; keep going until each method has its own verdict. Batch your initial
+     Grep/Glob searches in parallel in a single turn, and Read only candidate files whose
+     imports or matched signatures show plausible overlap:
      a. Read the whole public API of every utility class the new method calls, and of every
         utility class the changed file imports, including static and wildcard imports such as
         `import static ...ServiceUtils.*`. A class the method already calls for one step, such

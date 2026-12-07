@@ -46,8 +46,9 @@ replacement. The parser reads it as an optional string, and `draftReviewJson` pa
 critique.
 
 The model is not trusted with this field, because a wrong suggestion is one click from being
-committed. `CiFindingSuppressor.suppress` runs before `restoreHygieneFindings` (so a doomed CI
-duplicate cannot shadow a nearby hygiene or rule finding) and before `ReviewResultMerger.capFinal`
+committed. `CiFindingSuppressor.suppress` runs before self-critique (so critique cannot reword a
+doomed CI duplicate past post-critique suppression), before `restoreHygieneFindings` (so a doomed CI
+duplicate cannot shadow a nearby hygiene or rule finding), and before `ReviewResultMerger.capFinal`
 (so CI duplicates never consume any of the 20 comment slots); `ReviewSuggestionGuard.apply` then
 runs as the last step of every `ReviewPipelineService.review`. It converts CRLF to LF and
 strips trailing newlines, then clears the suggestion (always keeping the comment) unless all hold:

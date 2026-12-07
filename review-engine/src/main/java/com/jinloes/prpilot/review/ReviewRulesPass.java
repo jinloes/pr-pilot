@@ -7,10 +7,12 @@ import com.jinloes.prpilot.model.PRReviewRequest;
 import com.jinloes.prpilot.model.ReviewResult;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
@@ -19,19 +21,25 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.Strings;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
  * Applies the reviewer's local review rules. One tool-free call selects the structured rules whose
- * trigger matches the PR (failing open to every rule); unstructured rules always run. Each selected
- * rule then runs as its own read-only agent, a few at a time, under one overall deadline. Status is
- * reported only from the calling thread because host status sinks are not thread-safe.
+ * trigger matches the PR (failing open to every rule); unstructured rules always run. Consecutive
+ * structured rules are grouped into small read-only agent batches ({@link
+ * #MAX_STRUCTURED_RULES_PER_BATCH}) while unstructured rules run one per agent, under one overall
+ * deadline. Status is reported only from the calling thread because host status sinks are not
+ * thread-safe.
  */
 final class ReviewRulesPass {
     private static final Logger log = LoggerFactory.getLogger(ReviewRulesPass.class);
     static final int MAX_RULES_PER_REVIEW = 25;
+    static final int MAX_STRUCTURED_RULES_PER_BATCH = 3;
     static final int RULE_CONCURRENCY = 3;
     static final long RULE_PHASE_DEADLINE_MS = 12L * 60L * 1000L;
     static final long SELECTION_TIMEOUT_MS = 90_000;
@@ -40,6 +48,19 @@ final class ReviewRulesPass {
     private static final long POLL_MS = 250;
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final Consumer<String> NO_STATUS = ignored -> {};
+    private static final Pattern TRAILING_RULE_TAG =
+            Pattern.compile("(?i)\\s*\\(\\s*rule:\\s*([^)]+?)\\s*\\)\\s*$");
+    private static final Pattern STANDALONE_RULE_TAG =
+            Pattern.compile("(?i)^\\s*rule:\\s*(\\S+?)\\s*$");
+    private static final Pattern IDENTIFIER_TOKEN = Pattern.compile("[a-z0-9]{3,}");
+    private static final Set<String> STOP_TOKENS =
+            Set.of(
+                    "and", "are", "but", "can", "for", "from", "has", "have", "into", "its", "may",
+                    "not", "one", "only", "out", "per", "rule", "same", "that", "the", "their",
+                    "them", "then", "there", "these", "this", "use", "uses", "using", "when",
+                    "where", "which", "with", "without");
+
+    record RuleBatch(int startIndex, List<LocalReviewRules.Rule> rules) {}
 
     /** The pipeline's per-call authority check: cancellation plus, in deep review, pinned state. */
     interface AuthorityCheck {
@@ -181,69 +202,110 @@ final class ReviewRulesPass {
             long deadline,
             Consumer<String> onStatus)
             throws IOException, InterruptedException {
-        ReviewResult[] results = new ReviewResult[rules.size()];
-        Map<Future<ReviewResult>, Integer> running = new LinkedHashMap<>();
+        List<RuleBatch> batches = partitionBatches(rules);
+        @SuppressWarnings("unchecked")
+        List<LineComment>[] results = new List[rules.size()];
+        Map<Future<Map<String, List<LineComment>>>, Integer> running = new LinkedHashMap<>();
         int next = 0;
         try {
-            while (next < rules.size() || !running.isEmpty()) {
-                while (next < rules.size()
+            while (next < batches.size() || !running.isEmpty()) {
+                while (next < batches.size()
                         && running.size() < RULE_CONCURRENCY
                         && !expired(deadline)) {
                     authority.check();
-                    LocalReviewRules.Rule rule = rules.get(next);
+                    RuleBatch batch = batches.get(next);
                     running.put(
-                            executor.submit(() -> applyRule(rule, ruleRequest, manifest)), next);
+                            executor.submit(() -> applyBatch(batch.rules(), ruleRequest, manifest)),
+                            next);
                     next++;
                 }
                 provider.checkCancelled();
                 if (expired(deadline)) {
                     List<LocalReviewRules.Rule> skipped = new ArrayList<>();
                     running.forEach(
-                            (future, index) -> {
+                            (future, batchIndex) -> {
                                 future.cancel(true);
-                                skipped.add(rules.get(index));
+                                skipped.addAll(batches.get(batchIndex).rules());
                             });
                     running.clear();
-                    skipped.addAll(rules.subList(next, rules.size()));
+                    for (int idx = next; idx < batches.size(); idx++) {
+                        skipped.addAll(batches.get(idx).rules());
+                    }
                     onStatus.accept(deadlineStatus(names(skipped)));
                     break;
                 }
-                if (!collectFinished(rules, running, results, onStatus)) sleep(deadline);
+                if (!collectFinished(batches, running, results, onStatus)) sleep(deadline);
             }
         } finally {
             running.keySet().forEach(future -> future.cancel(true));
         }
         List<LineComment> comments = new ArrayList<>();
-        for (ReviewResult result : results) {
-            if (result != null) comments.addAll(result.getLineComments());
+        for (List<LineComment> result : results) {
+            if (result != null) comments.addAll(result);
         }
         return new ReviewResult("", "COMMENT", comments);
     }
 
+    static List<RuleBatch> partitionBatches(List<LocalReviewRules.Rule> rules) {
+        List<RuleBatch> batches = new ArrayList<>();
+        List<LocalReviewRules.Rule> currentStructured = new ArrayList<>();
+        int currentStart = 0;
+        for (int index = 0; index < rules.size(); index++) {
+            LocalReviewRules.Rule rule = rules.get(index);
+            if (rule.structured()) {
+                if (currentStructured.isEmpty()) {
+                    currentStart = index;
+                }
+                currentStructured.add(rule);
+                if (currentStructured.size() == MAX_STRUCTURED_RULES_PER_BATCH) {
+                    batches.add(new RuleBatch(currentStart, List.copyOf(currentStructured)));
+                    currentStructured.clear();
+                }
+            } else {
+                if (!currentStructured.isEmpty()) {
+                    batches.add(new RuleBatch(currentStart, List.copyOf(currentStructured)));
+                    currentStructured.clear();
+                }
+                batches.add(new RuleBatch(index, List.of(rule)));
+            }
+        }
+        if (!currentStructured.isEmpty()) {
+            batches.add(new RuleBatch(currentStart, List.copyOf(currentStructured)));
+        }
+        return List.copyOf(batches);
+    }
+
     private boolean collectFinished(
-            List<LocalReviewRules.Rule> rules,
-            Map<Future<ReviewResult>, Integer> running,
-            ReviewResult[] results,
+            List<RuleBatch> batches,
+            Map<Future<Map<String, List<LineComment>>>, Integer> running,
+            List<LineComment>[] results,
             Consumer<String> onStatus)
             throws InterruptedException {
         boolean any = false;
-        Iterator<Map.Entry<Future<ReviewResult>, Integer>> entries = running.entrySet().iterator();
+        Iterator<Map.Entry<Future<Map<String, List<LineComment>>>, Integer>> entries =
+                running.entrySet().iterator();
         while (entries.hasNext()) {
-            Map.Entry<Future<ReviewResult>, Integer> entry = entries.next();
+            Map.Entry<Future<Map<String, List<LineComment>>>, Integer> entry = entries.next();
             if (!entry.getKey().isDone()) continue;
             entries.remove();
             any = true;
-            String name = rules.get(entry.getValue()).name();
+            RuleBatch batch = batches.get(entry.getValue());
             try {
-                ReviewResult result = entry.getKey().get();
-                results[entry.getValue()] = result;
-                onStatus.accept(
-                        "Rule " + name + " found " + findings(result.getLineComments().size()));
+                Map<String, List<LineComment>> byRule = entry.getKey().get();
+                for (int offset = 0; offset < batch.rules().size(); offset++) {
+                    LocalReviewRules.Rule rule = batch.rules().get(offset);
+                    List<LineComment> ruleComments = byRule.getOrDefault(rule.name(), List.of());
+                    results[batch.startIndex() + offset] = ruleComments;
+                    onStatus.accept(
+                            "Rule " + rule.name() + " found " + findings(ruleComments.size()));
+                }
             } catch (ExecutionException failed) {
                 // A cancelled review interrupts its agents; that is not a rule failure.
                 rethrowInterruption(failed);
-                log.warn("Rule {} failed; continuing", name, failed.getCause());
-                onStatus.accept("Rule " + name + " failed; continuing");
+                for (LocalReviewRules.Rule rule : batch.rules()) {
+                    log.warn("Rule {} failed; continuing", rule.name(), failed.getCause());
+                    onStatus.accept("Rule " + rule.name() + " failed; continuing");
+                }
             }
         }
         return any;
@@ -257,24 +319,134 @@ final class ReviewRulesPass {
         if (failed.getCause() instanceof InterruptedException interrupted) throw interrupted;
     }
 
-    private ReviewResult applyRule(
-            LocalReviewRules.Rule rule, PRReviewRequest ruleRequest, InspectionManifest manifest)
+    private Map<String, List<LineComment>> applyBatch(
+            List<LocalReviewRules.Rule> batch,
+            PRReviewRequest ruleRequest,
+            InspectionManifest manifest)
             throws IOException, InterruptedException {
-        String raw =
-                provider.complete(
-                        ReviewRulePrompts.buildRuleReviewPrompt(ruleRequest, rule),
-                        RULE_TIMEOUT_MS,
-                        true,
-                        false,
-                        NO_STATUS);
+        String prompt = ReviewRulePrompts.buildRuleBatchReviewPrompt(ruleRequest, batch);
+        String raw = provider.complete(prompt, RULE_TIMEOUT_MS, true, false, NO_STATUS);
         ReviewResult parsed =
                 ReviewResultParser.parseReview(raw, ReviewResultParser.RECALL_MAX_LINE_COMMENTS);
         // Rule findings bypass the first-pass validation, so an unanchored one must never survive.
         ReviewResult anchored = ReviewAnchorValidator.validate(parsed, manifest);
-        for (LineComment comment : anchored.getLineComments()) {
-            comment.setRationale(withRuleSuffix(comment.getRationale(), rule.name()));
+        Map<String, List<LineComment>> byRule = new LinkedHashMap<>();
+        for (LocalReviewRules.Rule rule : batch) {
+            byRule.put(rule.name(), new ArrayList<>());
         }
-        return anchored;
+        if (batch.size() == 1) {
+            String ruleName = batch.get(0).name();
+            for (LineComment comment : anchored.getLineComments()) {
+                comment.setRationale(withRuleSuffix(comment.getRationale(), ruleName));
+                byRule.get(ruleName).add(comment);
+            }
+            return byRule;
+        }
+        for (LineComment comment : anchored.getLineComments()) {
+            String matchedName =
+                    resolveBatchRuleName(comment.getRationale(), comment.getBody(), batch);
+            String baseRationale = stripTrailingRuleTag(comment.getRationale());
+            comment.setRationale(withRuleSuffix(baseRationale, matchedName));
+            byRule.get(matchedName).add(comment);
+        }
+        return byRule;
+    }
+
+    static String resolveBatchRuleName(String rationale, List<LocalReviewRules.Rule> batch) {
+        return resolveBatchRuleName(rationale, "", batch);
+    }
+
+    static String resolveBatchRuleName(
+            String rationale, String body, List<LocalReviewRules.Rule> batch) {
+        String text = StringUtils.stripToEmpty(rationale);
+        String combined = (text + " " + StringUtils.stripToEmpty(body)).trim();
+        Matcher trailing = TRAILING_RULE_TAG.matcher(text);
+        if (trailing.find()) {
+            String candidate = StringUtils.strip(trailing.group(1));
+            for (LocalReviewRules.Rule rule : batch) {
+                if (rule.name().equalsIgnoreCase(candidate)) {
+                    return rule.name();
+                }
+            }
+        }
+        Matcher standalone = STANDALONE_RULE_TAG.matcher(text);
+        if (standalone.matches()) {
+            String candidate = StringUtils.strip(standalone.group(1));
+            for (LocalReviewRules.Rule rule : batch) {
+                if (rule.name().equalsIgnoreCase(candidate)) {
+                    return rule.name();
+                }
+            }
+        }
+        List<LocalReviewRules.Rule> longestFirst =
+                batch.stream()
+                        .sorted(
+                                Comparator.comparingInt(
+                                                (LocalReviewRules.Rule rule) ->
+                                                        rule.name().length())
+                                        .reversed())
+                        .toList();
+        for (LocalReviewRules.Rule rule : longestFirst) {
+            if (Strings.CI.contains(combined, rule.name())) {
+                return rule.name();
+            }
+        }
+        Set<String> commentTokens = contentTokens(combined);
+        if (!commentTokens.isEmpty()) {
+            LocalReviewRules.Rule bestRule = null;
+            int bestScore = 0;
+            for (LocalReviewRules.Rule rule : batch) {
+                int score =
+                        3 * overlapCount(commentTokens, contentTokens(rule.name()))
+                                + 2 * overlapCount(commentTokens, contentTokens(rule.description()))
+                                + overlapCount(commentTokens, contentTokens(rule.prompt()));
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestRule = rule;
+                }
+            }
+            if (bestRule != null) {
+                return bestRule.name();
+            }
+        }
+        return batch.get(0).name();
+    }
+
+    private static Set<String> contentTokens(String value) {
+        if (StringUtils.isBlank(value)) {
+            return Set.of();
+        }
+        Set<String> tokens = new LinkedHashSet<>();
+        Matcher matcher = IDENTIFIER_TOKEN.matcher(value.toLowerCase(Locale.ROOT));
+        while (matcher.find()) {
+            String token = matcher.group();
+            if (!STOP_TOKENS.contains(token)) {
+                tokens.add(token);
+            }
+        }
+        return tokens;
+    }
+
+    private static int overlapCount(Set<String> left, Set<String> right) {
+        int count = 0;
+        for (String token : left) {
+            if (right.contains(token)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    static String stripTrailingRuleTag(String rationale) {
+        String text = StringUtils.stripToEmpty(rationale);
+        if (STANDALONE_RULE_TAG.matcher(text).matches()) {
+            return "";
+        }
+        Matcher trailing = TRAILING_RULE_TAG.matcher(text);
+        if (trailing.find()) {
+            return StringUtils.stripEnd(text.substring(0, trailing.start()), null);
+        }
+        return text;
     }
 
     /** Ends {@code rationale} with {@code (rule: name)}, truncating it to stay within the limit. */

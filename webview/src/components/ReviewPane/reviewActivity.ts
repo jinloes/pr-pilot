@@ -58,6 +58,11 @@ export function appendReviewActivity(
   if (current.outcome === 'idle') return startReviewActivity(current, normalized, nowMs)
   if (current.outcome !== 'running') return current
 
+  const last = current.entries[current.entries.length - 1]
+  if (last && last.endedAtMs === undefined && last.message === normalized) {
+    return current
+  }
+
   return {
     ...current,
     entries: [

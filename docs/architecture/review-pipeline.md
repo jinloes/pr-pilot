@@ -3,6 +3,34 @@
 Key design decisions moved from [ARCHITECTURE.md](../../ARCHITECTURE.md). Each section encodes an
 active constraint future code must respect.
 
+### Hybrid review harness
+
+PR Pilot combines FreeHand-style model agency on exploration with strict engine-enforced boundaries
+and validation (`scripts/prompt-budgets.mjs` and `HybridHarnessContractTest` enforce both in CI and
+`scripts/verify.mjs`):
+
+- **Contracts, not search choreography:** packaged prompts define untrusted-data isolation, evidence
+  gates, repository-pattern false-positive suppression, and the JSON output contract, while leaving
+  file/range/caller exploration strategy to the model. Blanket full-file read mandates (`read every
+  changed file in full`), fixed sibling-count or declaration-only recipes, and fixed tool-wave
+  counts are banned because they exhaust tool budgets on multi-file PRs and dilute high-severity
+  bug detection.
+- **Bounded static prompt prefix:** `scripts/prompt-budgets.mjs` enforces hard LF-byte ceilings per
+  prompt file, checklist, built-in rule, and total `review-prompts/` corpus, and
+  `HybridHarnessContractTest` bounds assembled `ReviewPrompts.buildPrompt` UTF-8 bytes. Condense
+  existing items or express narrow cross-file checks as trigger-gated `review-rules/*.yaml` rather
+  than growing always-sent checklists.
+- **Provider system-prompt replacement and budget meters:** all three providers (`ClaudeService`
+  `--system-prompt`, `CopilotSdkRuntime` `SystemMessageMode.REPLACE`, and
+  `AntigravityIsolatedWorkspace` `excludeDefaultComponents: true`) strip vendor interactive
+  coding-agent prompts and expose session turn/tool budgets up front where hard caps exist.
+- **Non-crowding hygiene and issue-first priority:** `ReviewResultMerger.priority` ranks `"issue"`
+  strictly above `"suggestion"` and `"note"` within every severity tier, and
+  `ReviewPipelineFindings.capHygieneSuggestions` caps non-`"issue"` hygiene suggestions at
+  `MAX_HYGIENE_SUGGESTIONS` (3) while leaving `"issue"` hygiene defects (sensitive logging, missing
+  protobuf reservations) uncapped, so mechanical doc/logging nits never swamp `<draft_review>` or
+  displace functional bugs at the 20-comment cap.
+
 ### Boundary compatibility findings are evidence-gated
 The engine-owned review prompt treats service/module boundary compatibility as a first-class
 category, but only for located callers or consumers that still use an old contract, schema, field,
@@ -122,14 +150,20 @@ annotation or serialization convention is invisible from the diff alone. It also
 changed code that re-implements logic an existing base class or shared helper already provides,
 naming the type to reuse. On the recall benchmark these were most of the misses, and the self-critique
 pass is told they are not style findings so it keeps them. In recall mode (self-critique or a second
-reviewer) the review prompt runs only passes A and B and tells the model to read every changed file
-in full and look up each new or changed symbol's definition; the hygiene rules move to a dedicated
+reviewer) the review prompt runs only passes A and B and directs selective context, sibling, and
+symbol-definition lookup within the tool budget without mandating whole-file reads of every changed
+file; the hygiene rules move to a dedicated
 read-only hygiene pass (`ReviewHygienePrompts`) that runs after the review/supervisor
-passes and before the critique. Bundling them into the main prompt let the semantic passes crowd
-them out. Its findings are anchor-validated against the diff and merged into the draft, but the
-critique's judgement does not remove them: after validation the pipeline restores every anchored,
-non-low-confidence hygiene finding the critique dropped unless a kept finding of the same category
-sits within two lines of it (`ReviewPipelineFindings.restoreHygieneFindings`). On the recall benchmark
+passes and before the critique, with non-`"issue"` hygiene suggestions capped at
+`ReviewPipelineFindings.MAX_HYGIENE_SUGGESTIONS` (3). Bundling them into the main prompt let the
+semantic passes crowd
+them out. Its findings are anchor-validated against the diff, suggestion-capped, and merged into the
+draft, and the
+critique's judgement does not remove them: after validation the pipeline restores every surviving
+anchored, non-low-confidence hygiene finding the critique dropped unless a kept finding of the same
+category sits within two lines of it (`ReviewPipelineFindings.restoreHygieneFindings`), while
+`ReviewResultMerger.priority` ranks `"issue"` above `"suggestion"` and `"note"` at equal severity so
+restored suggestions never crowd out functional defects. On the recall benchmark
 the critic discarded confirmed hot-path and exception-logging findings in every run despite being
 told to keep them, so the critique can only reword or deduplicate them. A failed hygiene pass
 reports a status and the review continues without it. Deep reviews carry the pinned semantic

@@ -77,6 +77,9 @@ only the map for the module you are changing.
   test) with `LEGACY_CEILINGS` baselines so untouched large files stay quiet while new/growing
   files emit non-blocking design-first warnings (`file-budgets.test.mjs`, run by the extension
   runner; also runnable directly via `node`).
+- `scripts/prompt-budgets.mjs` - Hard LF-byte ceilings and anti-choreography static lint across
+  `review-engine/src/main/resources/review-prompts/**` and `review-rules/**` (`prompt-budgets.test.mjs`,
+  run by the extension runner and in-process by `verify.mjs`; also runnable directly via `node`).
 - `scripts/compact-test-reporter.mjs` - Single-line passing reporter and file/test-name filter
   helper shared by `vscode-extension/scripts/run-unit-tests.mjs` and
   `webview/scripts/run-logic-tests.mjs` (`--verbose` restores `spec`; `compact-test-reporter.test.mjs`).

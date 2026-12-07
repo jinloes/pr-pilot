@@ -4,7 +4,7 @@ import static com.jinloes.prpilot.review.ReviewPipelineTestSupport.FAIL;
 import static com.jinloes.prpilot.review.ReviewPipelineTestSupport.JSON;
 import static com.jinloes.prpilot.review.ReviewPipelineTestSupport.emptyReviewJson;
 import static com.jinloes.prpilot.review.ReviewPipelineTestSupport.oneRiskyHunk;
-import static com.jinloes.prpilot.review.ReviewPipelineTestSupport.ruleName;
+import static com.jinloes.prpilot.review.ReviewPipelineTestSupport.ruleNames;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -74,7 +74,9 @@ class ReviewRulesPassTest {
     }
 
     private List<String> ruleNamesCalled() {
-        return provider.ruleCalls.stream().map(call -> ruleName(call.prompt())).toList();
+        return provider.ruleCalls.stream()
+                .flatMap(call -> ruleNames(call.prompt()).stream())
+                .toList();
     }
 
     private static String finding(String file, int line, String rationale) throws IOException {

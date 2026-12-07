@@ -92,6 +92,8 @@ public final class ReviewPrompts {
         parts.add(WEAKENED_TESTS_PREFACE);
         parts.add(ReviewRulePrompts.RULE_SELECTION_PREAMBLE);
         parts.add(ReviewRulePrompts.RULE_REVIEW_PREAMBLE);
+        parts.add(ReviewRulePrompts.RULE_BATCH_REVIEW_PREAMBLE);
+        parts.add(ReviewRulePrompts.RULE_BATCH_RATIONALE_REMINDER);
         parts.add(ReviewSupervisorPrompts.HUNK_OBJECTIVE);
         parts.add(ReviewSupervisorPrompts.FILE_OBJECTIVE);
         parts.add(ReviewSupervisorPrompts.FOLLOW_UP_PREAMBLE);
@@ -119,10 +121,15 @@ public final class ReviewPrompts {
         parts.add(CopilotSdkRuntime.TOOL_BUDGET_REJECT_MESSAGE);
         parts.add(String.join(",", CopilotSdkRuntime.READ_ONLY_TOOLS));
         parts.add(String.valueOf(CopilotSdkRuntime.MAX_SESSION_TOOL_CALLS));
+        parts.add(ClaudeService.READ_ONLY_SYSTEM_MESSAGE);
+        parts.add(ClaudeService.TOOL_FREE_SYSTEM_MESSAGE);
         parts.add(ClaudeService.RESUME_NUDGE);
         parts.add(ClaudeService.READ_ONLY_TOOLS);
         parts.add(String.valueOf(ClaudeService.REVIEW_MAX_TURNS));
         parts.add(String.valueOf(ClaudeService.RESUME_MAX_TURNS));
+        parts.add(AntigravityIsolatedWorkspace.READ_ONLY_SYSTEM_MESSAGE);
+        parts.add(AntigravityIsolatedWorkspace.TOOL_FREE_SYSTEM_MESSAGE);
+        parts.add(String.join(",", AntigravityIsolatedWorkspace.READ_ONLY_TOOLS));
         try {
             parts.add(SemanticSkillBundle.load().instructions());
         } catch (IOException failure) {

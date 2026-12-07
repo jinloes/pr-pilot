@@ -85,7 +85,20 @@ class AntigravityIsolatedWorkspaceTest {
                 assertThat(settings.path("permissions").path("deny"))
                         .extracting(JsonNode::asText)
                         .containsExactlyElementsOf(AntigravityIsolatedWorkspace.BASE_DENY_RULES)
+                        .contains("manage_task(*)", "edit_file(*)", "search_web(*)")
                         .doesNotContain("read_file(*)");
+
+                String agentMd =
+                        Files.readString(
+                                isolatedPath.resolve(".agents/agents/pr-pilot-reviewer.md"));
+                assertThat(agentMd)
+                        .contains("excludeDefaultComponents: true")
+                        .contains("inheritCustomizations: false")
+                        .contains("inheritMcp: false")
+                        .contains("tools: [view_file, list_dir, find_by_name, grep_search]")
+                        .contains("# System Prompt")
+                        .contains(AntigravityIsolatedWorkspace.READ_ONLY_SYSTEM_MESSAGE)
+                        .contains(isolatedPath.toAbsolutePath().normalize().toString());
             }
 
             assertThat(isolatedPath).doesNotExist();
@@ -106,11 +119,24 @@ class AntigravityIsolatedWorkspaceTest {
                 JsonNode settings = JSON.readTree(Files.readString(ws.settingsFile()));
                 assertThat(settings.path("permissions").path("deny"))
                         .extracting(JsonNode::asText)
-                        .contains("read_file(*)", "command(*)", "write_file(*)", "mcp(*)");
+                        .contains(
+                                "read_file(*)",
+                                "manage_task(*)",
+                                "edit_file(*)",
+                                "search_web(*)",
+                                "command(*)",
+                                "write_file(*)",
+                                "mcp(*)");
                 String agentMd =
                         Files.readString(
                                 ws.isolatedDir().resolve(".agents/agents/pr-pilot-reviewer.md"));
-                assertThat(agentMd).contains("tools: []");
+                assertThat(agentMd)
+                        .contains("excludeDefaultComponents: true")
+                        .contains("inheritCustomizations: false")
+                        .contains("inheritMcp: false")
+                        .contains("tools: []")
+                        .contains("# System Prompt")
+                        .contains(AntigravityIsolatedWorkspace.TOOL_FREE_SYSTEM_MESSAGE);
             }
         }
     }

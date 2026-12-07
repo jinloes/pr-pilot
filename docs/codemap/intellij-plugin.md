@@ -61,7 +61,8 @@ IntelliJ host integration. Depends directly on `core`, `github-engine`, and `rev
   formatting (`PrReviewEditorTest`).
 - `ui/WebviewPanel.java` - JCEF host composition root wiring the collaborators below.
 - `ui/WebviewBridgeHandler.java` - Bridge message parsing and dispatch.
-- `ui/WebviewBrowserController.java` - Browser/resource-server startup and repaint scheduling.
+- `ui/WebviewBrowserController.java` - Browser/resource-server startup, JCEF OSR surface repaint
+  recovery, and debounced repaint scheduling (`WebviewBrowserControllerTest`).
 - `ui/WebviewPanelLifecycle.java` - Selection transitions, cancellation, and disposal.
 - `ui/WebviewPrListController.java` and `WebviewPrSelectionController.java` - PR list loading and
   PR selection/detail loading.

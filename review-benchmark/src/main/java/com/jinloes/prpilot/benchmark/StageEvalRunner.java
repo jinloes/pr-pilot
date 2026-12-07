@@ -14,9 +14,11 @@ import com.jinloes.prpilot.review.ReviewStageReplay.RecordedStages;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -25,7 +27,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.apache.commons.lang3.StringUtils;
 
 /**
@@ -47,6 +52,8 @@ public final class StageEvalRunner {
 
     static final String DEFAULT_CORPUS_RESOURCE = "/stage-eval/cases.json";
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final Pattern HUNK_HEADER =
+            Pattern.compile("^@@ -\\d+(?:,\\d+)? \\+(\\d+)(?:,\\d+)? @@(?: ?(.*))?$");
 
     static final String USAGE =
             "Usage: ./gradlew :review-benchmark:stageEval --args=\"[options]\"\n"
@@ -164,16 +171,27 @@ public final class StageEvalRunner {
 
         CaseExecutor executor =
                 options.live()
-                        ? (evalCase, request, stages) ->
-                                ReviewStageReplay.replayWithLiveDownstreamStages(
+                        ? (evalCase, request, stages) -> {
+                            Path workspace = materializeDiffWorkspace(evalCase.diff());
+                            try {
+                                return ReviewStageReplay.replayWithLiveDownstreamStages(
                                         request,
                                         stages.primaryRawJson(),
                                         options.provider(),
                                         options.model(),
                                         options.effort(),
-                                        null,
+                                        workspace.toFile(),
                                         evalCase.selfCritique(),
-                                        ignored -> {})
+                                        evalCase.supervisorEnabled(),
+                                        status -> {
+                                            if (!options.json()) {
+                                                err.println("  [" + evalCase.id() + "] " + status);
+                                            }
+                                        });
+                            } finally {
+                                deleteWorkspace(workspace);
+                            }
+                        }
                         : (evalCase, request, stages) ->
                                 ReviewStageReplay.replayDeterministic(
                                         request,
@@ -402,7 +420,12 @@ public final class StageEvalRunner {
                             .collect(Collectors.joining(" | "));
             for (String tag : evalCase.expectedRuleTags()) {
                 if (!allRationales.contains(tag)) {
-                    failures.add("missing expected rule rationale tag '" + tag + "'");
+                    failures.add(
+                            "missing expected rule rationale tag '"
+                                    + tag
+                                    + "' (got: '"
+                                    + allRationales
+                                    + "')");
                 }
             }
         }
@@ -469,6 +492,76 @@ public final class StageEvalRunner {
         }
         // String nodes allow intentional raw/markdown-fenced model output fixtures.
         return node.isTextual() ? node.textValue() : JSON.writeValueAsString(node);
+    }
+
+    static Path materializeDiffWorkspace(String diff) throws IOException {
+        Path root = Files.createTempDirectory("pr-pilot-stage-eval-").normalize();
+        if (StringUtils.isBlank(diff)) {
+            return root;
+        }
+        Map<String, List<String>> fileLines = new LinkedHashMap<>();
+        List<String> currentLines = null;
+        for (String line : diff.split("\\R", -1)) {
+            if (line.startsWith("diff --git ")) {
+                currentLines = null;
+            } else if (line.startsWith("+++ b/")) {
+                String relPath = line.substring("+++ b/".length()).trim();
+                if (!relPath.isEmpty() && !"/dev/null".equals(relPath)) {
+                    currentLines = fileLines.computeIfAbsent(relPath, ignored -> new ArrayList<>());
+                }
+            } else if (currentLines != null) {
+                Matcher hunk = HUNK_HEADER.matcher(line);
+                if (hunk.matches()) {
+                    int newStart = Math.max(1, Integer.parseInt(hunk.group(1)));
+                    String contextHeader = StringUtils.stripToEmpty(hunk.group(2));
+                    while (currentLines.size() < newStart - 1) {
+                        currentLines.add("");
+                    }
+                    if (!contextHeader.isEmpty() && newStart >= 2) {
+                        int headerIndex = newStart - 2;
+                        if (currentLines.get(headerIndex).isEmpty()) {
+                            currentLines.set(headerIndex, contextHeader);
+                        }
+                    }
+                } else if (line.startsWith("+") && !line.startsWith("+++")) {
+                    currentLines.add(line.substring(1));
+                } else if (line.startsWith(" ")) {
+                    currentLines.add(line.substring(1));
+                }
+            }
+        }
+        for (Map.Entry<String, List<String>> entry : fileLines.entrySet()) {
+            Path target = root.resolve(entry.getKey()).normalize();
+            if (!target.startsWith(root)) {
+                continue;
+            }
+            Path parent = target.getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
+            Files.writeString(
+                    target, String.join("\n", entry.getValue()) + "\n", StandardCharsets.UTF_8);
+        }
+        return root;
+    }
+
+    static void deleteWorkspace(Path root) {
+        if (root == null || !Files.exists(root)) {
+            return;
+        }
+        try (Stream<Path> walk = Files.walk(root)) {
+            walk.sorted(Comparator.reverseOrder())
+                    .forEach(
+                            path -> {
+                                try {
+                                    Files.deleteIfExists(path);
+                                } catch (IOException ignored) {
+                                    // Best-effort temp cleanup on Windows file locks.
+                                }
+                            });
+        } catch (IOException ignored) {
+            // Best-effort temp cleanup.
+        }
     }
 
     private static void renderHumanSummary(SuiteSummary summary, PrintStream out) {

@@ -111,7 +111,12 @@ test('CI config changes outside workflows add only a lint note', () => {
 
 test('workflow changes run everything and add the lint note', () => {
   const plan = planChecks(['.github/workflows/ci.yml'])
-  assert.deepEqual(names(plan).slice(0, 3), ['agent docs', 'playwright image pins', 'file budgets'])
+  assert.deepEqual(names(plan).slice(0, 4), [
+    'agent docs',
+    'playwright image pins',
+    'file budgets',
+    'prompt budgets',
+  ])
   assert.equal(gradleTasks(plan).length, 6)
   assert.equal(plan.notes.length, 2)
   assert.match(plan.notes[0], /^CI config changed: /)
@@ -120,12 +125,23 @@ test('workflow changes run everything and add the lint note', () => {
 
 test('root build files and --all run everything', () => {
   for (const plan of [planChecks(['settings.gradle']), planChecks([], { all: true })]) {
-    assert.deepEqual(names(plan).slice(0, 3), ['agent docs', 'playwright image pins', 'file budgets'])
+    assert.deepEqual(names(plan).slice(0, 4), [
+      'agent docs',
+      'playwright image pins',
+      'file budgets',
+      'prompt budgets',
+    ])
     assert.equal(gradleTasks(plan).length, 6)
     assert.ok(names(plan).includes('webview a11y tests'))
     assert.ok(names(plan).includes('vscode-extension unit tests'))
     assert.equal(plan.notes.length, 1)
   }
+})
+
+test('packaged markdown review prompts trigger prompt budgets and JVM checks instead of skipping as docs', () => {
+  const plan = planChecks(['review-engine/src/main/resources/review-prompts/bug-hunt-checklist.md'])
+  assert.ok(names(plan).includes('prompt budgets'))
+  assert.ok(gradleTasks(plan).includes(':review-engine:check'))
 })
 
 test('windows-style paths are normalized', () => {

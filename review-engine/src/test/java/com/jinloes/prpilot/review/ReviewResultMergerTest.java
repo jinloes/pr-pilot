@@ -95,5 +95,29 @@ class ReviewResultMergerTest {
 
             assertThat(merged.getLineComments()).hasSize(2);
         }
+
+        @Test
+        void ranksIssuesAboveSuggestionsAndNotesWithinTheSameSeverityTier() {
+            LineComment suggestion = new LineComment("a.java", 1, "suggestion", "Demote log.");
+            suggestion.setSeverity("minor");
+            suggestion.setConfidence("high");
+
+            LineComment note = new LineComment("b.java", 2, "note", "Confirm intent.");
+            note.setSeverity("minor");
+            note.setConfidence("high");
+
+            LineComment issue = new LineComment("z.java", 99, "issue", "Real bug.");
+            issue.setSeverity("minor");
+            issue.setConfidence("medium");
+
+            assertThat(ReviewResultMerger.priority(issue))
+                    .isGreaterThan(ReviewResultMerger.priority(suggestion));
+            assertThat(ReviewResultMerger.priority(suggestion))
+                    .isGreaterThan(ReviewResultMerger.priority(note));
+
+            ReviewResult merged =
+                    ReviewResultMerger.merge(result(suggestion, note), result(issue), 2);
+            assertThat(merged.getLineComments()).containsExactly(issue, suggestion);
+        }
     }
 }

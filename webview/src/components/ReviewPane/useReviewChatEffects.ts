@@ -1,4 +1,4 @@
-import { useEffect, type Dispatch, type RefObject } from 'react'
+import { useEffect, useRef, type Dispatch, type RefObject } from 'react'
 import { sendToHost, type PR } from '../../bridge/types'
 import {
   clampChatHeight,
@@ -21,6 +21,8 @@ interface UseReviewChatEffectsOptions {
   chatHeight: number
   renderedChatHeight?: number
   stateKind: string
+  qualityExpanded?: boolean
+  hasDeepSetup?: boolean
   paneRef: RefObject<HTMLDivElement | null>
   reviewBodyRef: RefObject<HTMLDivElement | null>
   chatHeightRef: Ref<number>
@@ -36,6 +38,8 @@ export function useReviewChatEffects({
   chatHeight,
   renderedChatHeight,
   stateKind,
+  qualityExpanded = false,
+  hasDeepSetup = false,
   paneRef,
   reviewBodyRef,
   chatHeightRef,
@@ -44,12 +48,52 @@ export function useReviewChatEffects({
   setSelection,
 }: UseReviewChatEffectsOptions) {
   const activeHeight = renderedChatHeight ?? chatHeight
+  const wasChatVisibleRef = useRef(false)
+  const previousReviewLayoutRef = useRef<{
+    prKey: string
+    stateKind: string
+    qualityExpanded: boolean
+    hasDeepSetup: boolean
+  } | null>(null)
+  const measuredBoundsRef = useRef<{ container: number; body: number } | null>(null)
 
   useEffect(() => {
-    if (showChat && chatVisible) {
+    if (!showChat) {
+      wasChatVisibleRef.current = false
+      return
+    }
+    if (chatVisible || wasChatVisibleRef.current) {
       sendToHost({ type: 'webviewLayoutChanged', reason: 'chat-panel' })
     }
+    wasChatVisibleRef.current = chatVisible
   }, [showChat, chatVisible, activeHeight])
+
+  useEffect(() => {
+    if (!pr) {
+      previousReviewLayoutRef.current = null
+      measuredBoundsRef.current = null
+      return
+    }
+    const nextLayout = {
+      prKey: `${pr.owner}/${pr.repo}#${pr.number}`,
+      stateKind,
+      qualityExpanded,
+      hasDeepSetup,
+    }
+    const previousLayout = previousReviewLayoutRef.current
+    previousReviewLayoutRef.current = nextLayout
+    if (
+      previousLayout !== null
+      && (
+        previousLayout.prKey !== nextLayout.prKey
+        || previousLayout.stateKind !== nextLayout.stateKind
+        || previousLayout.qualityExpanded !== nextLayout.qualityExpanded
+        || previousLayout.hasDeepSetup !== nextLayout.hasDeepSetup
+      )
+    ) {
+      sendToHost({ type: 'webviewLayoutChanged', reason: `review-state:${stateKind}` })
+    }
+  }, [pr, stateKind, qualityExpanded, hasDeepSetup])
 
   useEffect(() => {
     const pane = paneRef.current
@@ -57,6 +101,20 @@ export function useReviewChatEffects({
     const updateBounds = () => {
       const containerHeight = pane.getBoundingClientRect().height || window.innerHeight
       const reviewBodyHeight = reviewBodyRef.current?.getBoundingClientRect().height || containerHeight
+      const roundedContainer = Math.round(pane.getBoundingClientRect().height)
+      const roundedBody = Math.round(reviewBodyRef.current?.getBoundingClientRect().height ?? 0)
+      const previousBounds = measuredBoundsRef.current
+      if (roundedContainer > 0) {
+        measuredBoundsRef.current = { container: roundedContainer, body: roundedBody }
+        if (
+          pr
+          && previousBounds !== null
+          && previousBounds.container === roundedContainer
+          && previousBounds.body !== roundedBody
+        ) {
+          sendToHost({ type: 'webviewLayoutChanged', reason: 'review-body-bounds' })
+        }
+      }
       const availableHeight = effectiveChatAvailableHeight(
         containerHeight,
         renderedChatHeight ?? chatHeightRef.current,
@@ -74,7 +132,7 @@ export function useReviewChatEffects({
     observer.observe(pane)
     if (reviewBodyRef.current) observer.observe(reviewBodyRef.current)
     return () => observer.disconnect()
-  }, [chatVisible, renderedChatHeight, showChat, stateKind])
+  }, [chatVisible, pr, renderedChatHeight, showChat, stateKind])
 
   useEffect(() => {
     if (!pr) {

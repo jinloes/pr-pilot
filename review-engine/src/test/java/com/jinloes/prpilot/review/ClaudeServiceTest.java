@@ -434,6 +434,8 @@ class ClaudeServiceTest {
         void allowsOnlyReadOnlyToolsAndNoExternalMcpConfiguration() {
             assertThat(ClaudeService.SAFE_CLI_ARGS)
                     .containsExactly(
+                            "--system-prompt",
+                            ClaudeService.READ_ONLY_SYSTEM_MESSAGE,
                             "--tools",
                             "Read Grep Glob",
                             "--permission-mode",
@@ -449,6 +451,8 @@ class ClaudeServiceTest {
         void supervisorArgsDisableAllToolsAndExternalMcpConfiguration() {
             assertThat(ClaudeService.NO_TOOL_CLI_ARGS)
                     .containsExactly(
+                            "--system-prompt",
+                            ClaudeService.TOOL_FREE_SYSTEM_MESSAGE,
                             "--tools",
                             "",
                             "--permission-mode",

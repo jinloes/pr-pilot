@@ -101,7 +101,7 @@ one costs findings; narrow one only together with a look-alike negative case in
 batch gets only the checklists its own files trigger. Put a check here rather than in
 `BUG_HUNT_CHECKLIST` when it applies only to a recognizable kind of file.
 
-### Review rules are trigger-gated and applied one agent per rule
+### Review rules are trigger-gated and applied in bounded agent batches
 `reviewRulesDirectory` rules never enter `repo_guidelines`. `LocalReviewRules.load` reads up to 50
 `.md`/`.yaml`/`.yml` files (path order, depth 4, no links inside the folder, 32 KB per file, no
 total cap). A YAML mapping with a valid `name` and non-blank `description`, `trigger` and `prompt`
@@ -121,17 +121,18 @@ override one. Built-ins do not count toward the 50-file folder cap, but they do 
 `ReviewRulesPass` runs in parallel with the primary/supervisor passes for ordinary reviews (and
 sequentially after supervision in deep semantic reviews so authority checks remain stage-ordered),
 merging its findings after the attribution snapshot and before self-critique. When structured rules
-exist, one tool-free selection call (90 s) sees the PR
-metadata, description, changed paths with added/removed counts, and each rule's name, description
-and trigger, and returns `{"triggered":[...]}`. Unknown names are ignored. Any failure or
-unparseable output fails open to every structured rule, because a missed rule is worse than an extra
-agent. Unstructured rules are always selected. At most 25 rules run (the rest are named in a
-status), each in its own read-only agent with MCP off (10 min each, 3 concurrently on daemon
-threads). An agent sees only its rule, `OUTPUT_CONTRACT`, PR metadata, any `repo_guidelines` and
-`pr_description`, and the diff (the condensed index for chunked reviews, as the hygiene pass does).
-Its findings are anchor-validated, end their
-rationale with ` (rule: <name>)`, and are merged into the candidate only when non-empty, so a review
-without rules is unchanged. A failed agent is reported and skipped.
+exist, one tool-free selection call (90 s) sees the PR metadata, description, changed paths with
+added/removed counts, mechanical `<diff_signals>` (`present` vs `none detected` construct markers
+scanned from the diff without exposing raw diff code), and each rule's name, description and
+trigger, and returns `{"triggered":[...]}`. Unknown names are ignored. Any failure or unparseable
+output fails open to every structured rule, because a missed rule is worse than an extra agent.
+Unstructured rules are always selected. At most 25 rules run (the rest are named in a status):
+consecutive structured rules are grouped into batches of up to `MAX_STRUCTURED_RULES_PER_BATCH` (3)
+while unstructured `.md` rules stay isolated one per agent, running with MCP off (10 min per batch,
+3 batches concurrently on daemon threads). An agent sees only its rule or batch of rules,
+`OUTPUT_CONTRACT`, PR metadata, any `repo_guidelines` and `pr_description`, and the diff (the
+condensed index for chunked reviews, as the hygiene pass does). Batched findings are attributed to
+their matching rule via `(rule: <name>)` tags (with deterministic fallback to the batch), anchor-validated, normalized to end their rationale with ` (rule: <name>)`, and merged into the candidate only when non-empty, so a review without rules is unchanged. A failed batch reports each of its rules and continues.
 
 Status lines come only from the calling thread, which polls `checkCancelled` while it waits;
 providers receive a no-op status consumer because host status sinks are not thread-safe. The whole

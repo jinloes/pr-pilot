@@ -23,6 +23,7 @@ import {
 import { mirrorNotes } from './host-mirrors.mjs'
 import { checkPlaywrightImages, IMAGE_SOURCES, LOCKFILE } from './playwright-image.mjs'
 import { gradleWrapperInvocation, resolveNpmInvocation } from './portable-process.mjs'
+import { checkPromptBudgets, isPromptResource } from './prompt-budgets.mjs'
 
 const JVM_DOWNSTREAM = {
   core: ['core', 'github-engine', 'review-engine', 'sidecar', 'intellij-plugin', 'review-benchmark'],
@@ -103,12 +104,21 @@ const IN_PROCESS = {
     describe: 'advisory source/test single-read LF byte targets (scripts/file-budgets.mjs)',
     run: (repoRoot) => checkFileBudgets(repoRoot),
   },
+  promptBudgets: {
+    describe:
+      'hybrid review prompt/rule LF byte budgets and anti-choreography lint (scripts/prompt-budgets.mjs)',
+    run: (repoRoot) => checkPromptBudgets(repoRoot),
+  },
 }
 
 const PLAYWRIGHT_IMAGE_INPUTS = [...IMAGE_SOURCES, LOCKFILE, 'webview/package.json']
 
 function isPlaywrightImageInput(file) {
   return PLAYWRIGHT_IMAGE_INPUTS.includes(file) || file.startsWith('scripts/playwright-image')
+}
+
+function isPromptBudgetInput(file) {
+  return isPromptResource(file) || file.startsWith('scripts/prompt-budgets')
 }
 
 function webviewChecks(includeA11y = true) {
@@ -191,7 +201,7 @@ export function planChecks(changedPaths, options = {}) {
   for (const file of files) {
     const top = file.split('/')[0]
     if (JVM_DOWNSTREAM[top]) {
-      if (DOC_ONLY.test(file)) continue
+      if (DOC_ONLY.test(file) && !file.includes('/src/')) continue
       JVM_DOWNSTREAM[top].forEach((module) => jvmModules.add(module))
       if (WIRE_CATALOG_SOURCES.includes(file)) extension = true
       if (DIFF_COVERAGE_SOURCES.some((source) => file.startsWith(source))) webview = true
@@ -217,6 +227,9 @@ export function planChecks(changedPaths, options = {}) {
   }
   if (everything || files.some(isSizedCodeFile)) {
     checks.push({ name: 'file budgets', inProcess: 'fileBudgets' })
+  }
+  if (everything || files.some(isPromptBudgetInput)) {
+    checks.push({ name: 'prompt budgets', inProcess: 'promptBudgets' })
   }
   if (jvmModules.size > 0) {
     const tasks = JVM_ORDER.filter((module) => jvmModules.has(module)).map((m) => `:${m}:check`)

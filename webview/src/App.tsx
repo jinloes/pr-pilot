@@ -189,8 +189,17 @@ export default function App() {
         return clamped
       })
     }
+    function handleVisibilityChange() {
+      if (document.visibilityState === 'visible') {
+        sendToHost({ type: 'webviewLayoutChanged', reason: 'document-visible' })
+      }
+    }
     window.addEventListener('resize', updateLayout)
-    return () => window.removeEventListener('resize', updateLayout)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => {
+      window.removeEventListener('resize', updateLayout)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+    }
   }, [])
 
   useEffect(() => onHostMessage((msg) => {
@@ -240,6 +249,7 @@ export default function App() {
     currentWidthRef.current = width
     setLeftWidth(width)
     localStorage.setItem(STORAGE_KEY, String(width))
+    sendToHost({ type: 'webviewLayoutChanged', reason: 'pane-divider' })
   }
 
   function handleMouseUp() {
@@ -250,6 +260,7 @@ export default function App() {
     localStorage.setItem(STORAGE_KEY, String(currentWidthRef.current))
     document.removeEventListener('pointermove', handleMouseMove)
     document.removeEventListener('pointerup', handleMouseUp)
+    sendToHost({ type: 'webviewLayoutChanged', reason: 'pane-divider' })
   }
 
   function handleDividerMouseDown(e: React.PointerEvent) {

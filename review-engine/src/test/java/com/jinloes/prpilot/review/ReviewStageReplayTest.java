@@ -181,18 +181,118 @@ class ReviewStageReplayTest {
                             c -> assertThat(c.getRationale()).contains("rule: unbounded-fanout"));
             assertThat(statuses).anyMatch(s -> s.contains("Validation kept"));
         }
+
+        @Test
+        void suppressesCiDuplicatesBeforeBuildingSelfCritiqueDraft() throws Exception {
+            PRReviewRequest request =
+                    PRReviewRequest.builder(samplePr(), SAMPLE_DIFF)
+                            .builtInRules(false)
+                            .ciAnnotations(
+                                    List.of(
+                                            new CiAnnotation(
+                                                    "src/Service.java",
+                                                    10,
+                                                    "warning",
+                                                    "Unused local variable unused declared in method")))
+                            .build();
+            String primaryJson =
+                    reviewJson(
+                            "Draft",
+                            "COMMENT",
+                            commentNode(
+                                    "src/Service.java",
+                                    10,
+                                    "suggestion",
+                                    "minor",
+                                    "maintainability",
+                                    "high",
+                                    "Unused local variable unused declared in method",
+                                    ""));
+
+            List<String> statuses = new ArrayList<>();
+            ReviewResult result =
+                    ReviewStageReplay.replayDeterministic(
+                            request,
+                            new RecordedStages(
+                                    primaryJson,
+                                    reviewJson("Validated", "APPROVE"),
+                                    "",
+                                    "",
+                                    Map.of()),
+                            true,
+                            false,
+                            statuses::add);
+
+            assertThat(result.getLineComments()).isEmpty();
+            assertThat(statuses).contains("Draft review has 0 findings before validation");
+        }
     }
 
     @Nested
     class ExtractRuleName {
 
         @Test
-        void extractsNameFromRuleSectionHeader() {
+        void extractsNameFromSingleAndBatchedRuleSectionHeaders() {
             String prompt =
                     ReviewRulePrompts.RULE_REVIEW_PREAMBLE
                             + "<review_rule>\nname: unbounded-fanout\n\nCheck fanout\n</review_rule>";
             assertThat(ReviewStageReplay.extractRuleName(prompt)).isEqualTo("unbounded-fanout");
             assertThat(ReviewStageReplay.extractRuleName("no rule section")).isEmpty();
+
+            String batchPrompt =
+                    ReviewRulePrompts.RULE_BATCH_REVIEW_PREAMBLE
+                            + "<review_rules>\nThe rules to apply:\n"
+                            + "name: state-published-before-yield\n\nCheck state.\n---\n"
+                            + "name: unbounded-fanout\n\nCheck fanout.\n</review_rules>";
+            assertThat(ReviewStageReplay.extractBatchRuleNames(batchPrompt))
+                    .containsExactly("state-published-before-yield", "unbounded-fanout");
+        }
+
+        @Test
+        void replaysBatchedRuleAgentFixturesDeterministically() throws Exception {
+            PRReviewRequest request =
+                    PRReviewRequest.builder(samplePr(), SAMPLE_DIFF).builtInRules(true).build();
+            String primaryJson = reviewJson("Clean", "APPROVE");
+            ObjectNode selectionNode = JSON.createObjectNode();
+            selectionNode
+                    .putArray("triggered")
+                    .add("state-published-before-yield")
+                    .add("unbounded-fanout");
+            String selectionJson = JSON.writeValueAsString(selectionNode);
+            String fanoutJson =
+                    reviewJson(
+                            "",
+                            "COMMENT",
+                            commentNode(
+                                    "src/Service.java",
+                                    12,
+                                    "issue",
+                                    "major",
+                                    "performance",
+                                    "high",
+                                    "Avoid unbounded query fan-out inside request loop.",
+                                    ""));
+
+            ReviewResult result =
+                    ReviewStageReplay.replayDeterministic(
+                            request,
+                            new RecordedStages(
+                                    primaryJson,
+                                    primaryJson,
+                                    reviewJson("", "APPROVE"),
+                                    selectionJson,
+                                    Map.of("unbounded-fanout", fanoutJson)),
+                            true,
+                            true,
+                            ignored -> {});
+
+            assertThat(result.getLineComments())
+                    .singleElement()
+                    .satisfies(
+                            c -> {
+                                assertThat(c.getLine()).isEqualTo(12);
+                                assertThat(c.getRationale()).contains("rule: unbounded-fanout");
+                            });
         }
     }
 

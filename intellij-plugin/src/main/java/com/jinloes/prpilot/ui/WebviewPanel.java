@@ -335,6 +335,7 @@ public class WebviewPanel implements Disposable {
                         WebviewPanel::openProjectBasePaths);
         browser = JBCefBrowser.createBuilder().setOffScreenRendering(true).build();
         browserPanel = createBrowserHostPanel(browser.getComponent());
+        browserController.installRepaintListeners();
         bridgeQuery = JBCefJSQuery.create((JBCefBrowserBase) browser);
 
         bridgeQuery.addHandler(
@@ -479,6 +480,10 @@ public class WebviewPanel implements Disposable {
 
     void scheduleWebviewLayoutRepaint() {
         browserController.scheduleLayoutRepaint();
+    }
+
+    void disposeBrowserController() {
+        browserController.dispose();
     }
 
     void handleIncoming(String json) {

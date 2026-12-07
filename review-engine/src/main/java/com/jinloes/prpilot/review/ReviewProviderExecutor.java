@@ -39,8 +39,9 @@ interface ReviewProviderExecutor {
     }
 
     /**
-     * Opens a multi-call review scope so providers that spawn a daemon (Copilot SDK) can reuse one
-     * started client across every stage and rule call of the review.
+     * Opens a multi-call review scope so providers can reuse shared state across every stage and
+     * rule call of the review (a single Copilot SDK daemon client or shared isolated Antigravity
+     * workspaces).
      */
     default Closeable openSessionScope() {
         return () -> {};
@@ -178,6 +179,11 @@ interface ReviewProviderExecutor {
         @Override
         public String displayModel() {
             return StringUtils.defaultIfBlank(model, "Antigravity default");
+        }
+
+        @Override
+        public Closeable openSessionScope() {
+            return service.openWorkspaceScope();
         }
     }
 }

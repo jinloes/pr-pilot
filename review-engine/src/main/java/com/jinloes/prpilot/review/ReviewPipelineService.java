@@ -357,6 +357,7 @@ public final class ReviewPipelineService {
                 }
                 auxiliaryJoined = true;
                 candidate = ReviewResultMerger.merge(candidate, hygiene, MERGED_CANDIDATE_CAP);
+                candidate = CiFindingSuppressor.suppress(candidate, request.getCiAnnotations());
                 provider.checkCancelled();
                 ReviewResult draft = candidate;
                 int draftCount = candidate.getLineComments().size();
@@ -480,8 +481,11 @@ public final class ReviewPipelineService {
             ReviewResult hygiene =
                     ReviewResultParser.parseReview(
                             raw, ReviewResultParser.RECALL_MAX_LINE_COMMENTS);
-            // Hygiene findings bypass validation, so an unanchored one must never survive.
+            // Hygiene findings bypass validation, so an unanchored one must never survive, and
+            // non-issue doc/logging suggestions are bounded so they cannot flood the 20-comment
+            // cap.
             hygiene = ReviewAnchorValidator.validate(hygiene, manifest);
+            hygiene = ReviewPipelineFindings.capHygieneSuggestions(hygiene);
             onStatus.accept("Hygiene pass found " + findings(hygiene.getLineComments().size()));
             return hygiene;
         } catch (InterruptedException interrupted) {

@@ -77,32 +77,50 @@ final class AntigravityStreamParser {
         long stdoutBytes = stdoutFile.length();
         try (BufferedReader reader =
                 Files.newBufferedReader(stdoutFile.toPath(), StandardCharsets.UTF_8)) {
-            ParsedStream parsed = parseReader(reader, isolatedRoot, onStatus, onChunk);
-            if (parsed.error() != null && parsed.rawOutput().isBlank()) {
-                String detail = StringUtils.trimToEmpty(parsed.error().message());
-                throw new IOException(
-                        "agy failed ("
-                                + parsed.error().status()
-                                + ")"
-                                + (detail.isEmpty() ? "" : ": " + detail));
-            }
-            String raw = parsed.rawOutput();
-            if (StringUtils.isBlank(raw)) {
-                String eventSummary = formatEventSummary(parsed.eventsSeen());
-                log.warn(
-                        "Antigravity produced no review output. events: [{}], stdoutBytes: {}, stderrPresent: {}",
-                        eventSummary,
-                        stdoutBytes,
-                        StringUtils.isNotBlank(stderr));
-                throw new IOException(
-                        "agy produced no output (events: "
-                                + eventSummary
-                                + ", stdout: "
-                                + stdoutBytes
-                                + "B)");
-            }
-            return raw;
+            ParsedStream parsed = parseReviewStream(reader, isolatedRoot, onStatus, onChunk);
+            return requireRawOutput(parsed, stdoutBytes, stderr);
         }
+    }
+
+    /**
+     * Streams a live {@code agy} review NDJSON stdout reader, emitting tool and generation statuses
+     * plus thinking/text deltas immediately as {@code step_update} frames arrive.
+     */
+    static ParsedStream parseReviewStream(
+            Reader reader,
+            Path isolatedRoot,
+            Consumer<String> onStatus,
+            BiConsumer<String, String> onChunk)
+            throws IOException {
+        return parseReader(reader, isolatedRoot, onStatus, onChunk);
+    }
+
+    static String requireRawOutput(ParsedStream parsed, long stdoutBytes, String stderr)
+            throws IOException {
+        if (parsed.error() != null && parsed.rawOutput().isBlank()) {
+            String detail = StringUtils.trimToEmpty(parsed.error().message());
+            throw new IOException(
+                    "agy failed ("
+                            + parsed.error().status()
+                            + ")"
+                            + (detail.isEmpty() ? "" : ": " + detail));
+        }
+        String raw = parsed.rawOutput();
+        if (StringUtils.isBlank(raw)) {
+            String eventSummary = formatEventSummary(parsed.eventsSeen());
+            log.warn(
+                    "Antigravity produced no review output. events: [{}], stdoutBytes: {}, stderrPresent: {}",
+                    eventSummary,
+                    stdoutBytes,
+                    StringUtils.isNotBlank(stderr));
+            throw new IOException(
+                    "agy produced no output (events: "
+                            + eventSummary
+                            + ", stdout: "
+                            + stdoutBytes
+                            + "B)");
+        }
+        return raw;
     }
 
     /**
@@ -166,8 +184,20 @@ final class AntigravityStreamParser {
         return new ErrorInfo(null, null, null);
     }
 
-    private record ParsedStream(
-            String rawOutput, ErrorInfo error, Map<String, Integer> eventsSeen) {}
+    record Usage(
+            long inputTokens,
+            long outputTokens,
+            long thinkingTokens,
+            long cacheReadTokens,
+            long totalTokens,
+            int numTurns) {}
+
+    record ParsedStream(
+            String rawOutput,
+            ErrorInfo error,
+            Map<String, Integer> eventsSeen,
+            long charsRead,
+            Usage usage) {}
 
     private static ParsedStream parseReader(
             Reader reader,
@@ -181,9 +211,23 @@ final class AntigravityStreamParser {
         StringBuilder textBuffer = new StringBuilder();
         Map<String, Integer> eventsSeen = new LinkedHashMap<>();
         ErrorInfo errorInfo = null;
+        Usage usage = null;
+        long charsRead = 0;
+        String[] lastEmittedStatus = {null};
+        Consumer<String> deduplicatedStatus =
+                onStatus == null
+                        ? null
+                        : status -> {
+                            if (StringUtils.isNotBlank(status)
+                                    && !status.equals(lastEmittedStatus[0])) {
+                                lastEmittedStatus[0] = status;
+                                onStatus.accept(status);
+                            }
+                        };
 
         String line;
         while ((line = buffered.readLine()) != null) {
+            charsRead += line.length() + 1L;
             if (StringUtils.isBlank(line)) continue;
             try {
                 JsonNode root = JSON.readTree(line);
@@ -195,11 +239,15 @@ final class AntigravityStreamParser {
                             handleStepUpdate(
                                     root.path("step_update"),
                                     isolatedRoot,
-                                    onStatus,
+                                    deduplicatedStatus,
                                     onChunk,
                                     textBuffer);
                     case "result" -> {
                         JsonNode result = root.path("result");
+                        Usage parsedUsage = parseUsage(result);
+                        if (parsedUsage != null) {
+                            usage = parsedUsage;
+                        }
                         String status = result.path("status").asText("");
                         if ("SUCCESS".equalsIgnoreCase(status)) {
                             String response = result.path("response").asText("");
@@ -207,8 +255,8 @@ final class AntigravityStreamParser {
                                 resultBuffer.setLength(0);
                                 resultBuffer.append(response);
                             }
-                            if (onStatus != null) {
-                                onStatus.accept(STATUS_PARSING);
+                            if (deduplicatedStatus != null) {
+                                deduplicatedStatus.accept(STATUS_PARSING);
                             }
                         } else if (!status.isEmpty()) {
                             errorInfo =
@@ -229,7 +277,24 @@ final class AntigravityStreamParser {
             }
         }
         String raw = !resultBuffer.isEmpty() ? resultBuffer.toString() : textBuffer.toString();
-        return new ParsedStream(raw, errorInfo, eventsSeen);
+        return new ParsedStream(raw, errorInfo, eventsSeen, charsRead, usage);
+    }
+
+    private static Usage parseUsage(JsonNode result) {
+        if (result == null || !result.isObject()) {
+            return null;
+        }
+        JsonNode usageNode = result.path("usage");
+        if (!usageNode.isObject() && !result.has("num_turns")) {
+            return null;
+        }
+        return new Usage(
+                usageNode.path("input_tokens").asLong(0L),
+                usageNode.path("output_tokens").asLong(0L),
+                usageNode.path("thinking_tokens").asLong(0L),
+                usageNode.path("cache_read_tokens").asLong(0L),
+                usageNode.path("total_tokens").asLong(0L),
+                result.path("num_turns").asInt(0));
     }
 
     private static void handleStepUpdate(
