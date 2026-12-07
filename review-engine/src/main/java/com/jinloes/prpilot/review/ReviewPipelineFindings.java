@@ -27,7 +27,40 @@ final class ReviewPipelineFindings {
     // A validated finding this close to a hygiene finding, in the same category, already covers it.
     static final int HYGIENE_COVER_LINES = 2;
 
+    /**
+     * Maximum non-{@code "issue"} hygiene comments ({@code "suggestion"}/{@code "note"}) kept per
+     * review so mechanical doc/logging hygiene never floods {@code <draft_review>} or crowds
+     * functional defects out of {@link ReviewResultMerger#MAX_COMMENTS}. Hygiene {@code "issue"}
+     * findings (such as sensitive logging or missing protobuf reservations) are uncapped here.
+     */
+    static final int MAX_HYGIENE_SUGGESTIONS = 3;
+
     private ReviewPipelineFindings() {}
+
+    /**
+     * Keeps every {@code "issue"} hygiene comment and at most {@link #MAX_HYGIENE_SUGGESTIONS}
+     * highest-priority non-{@code "issue"} hygiene suggestions/notes.
+     */
+    static ReviewResult capHygieneSuggestions(ReviewResult hygiene) {
+        List<LineComment> issues = new ArrayList<>();
+        List<LineComment> nonIssues = new ArrayList<>();
+        for (LineComment comment : hygiene.getLineComments()) {
+            if ("issue".equals(comment.getType())) {
+                issues.add(comment);
+            } else {
+                nonIssues.add(comment);
+            }
+        }
+        if (nonIssues.size() <= MAX_HYGIENE_SUGGESTIONS) {
+            return hygiene;
+        }
+        nonIssues.sort(ReviewResultMerger.BY_PRIORITY);
+        List<LineComment> kept = new ArrayList<>(issues.size() + MAX_HYGIENE_SUGGESTIONS);
+        kept.addAll(issues);
+        kept.addAll(nonIssues.subList(0, MAX_HYGIENE_SUGGESTIONS));
+        kept.sort(ReviewResultMerger.BY_PRIORITY);
+        return new ReviewResult(hygiene.getSummary(), ReviewResultMerger.verdict(kept), kept);
+    }
 
     /**
      * Re-adds confirmed hygiene findings that validation dropped; review-rule findings are restored

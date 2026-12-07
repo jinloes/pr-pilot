@@ -143,6 +143,38 @@ class AntigravityStreamParserTest {
                     .isInstanceOf(IOException.class)
                     .hasMessageContaining("agy produced no output (events: init×1");
         }
+
+        @Test
+        void deduplicatesGeneratingStatusAcrossTokenDeltasWhenChunkConsumerIsAbsent()
+                throws IOException {
+            String reviewJson = sampleReviewJson("Deduplicated.", "APPROVE");
+            String stream =
+                    String.join(
+                            "\n",
+                            agentResponseEvent("ACTIVE", "", "{"),
+                            agentResponseEvent("ACTIVE", "", "\"summary\":"),
+                            agentResponseEvent("DONE", "", "\"Deduplicated.\"}"),
+                            toolStepEvent("ACTIVE", "read_file", "Widget.java"),
+                            agentResponseEvent("ACTIVE", "", "{"),
+                            agentResponseEvent("DONE", "", "\"verdict\":\"APPROVE\"}"),
+                            resultEvent("SUCCESS", reviewJson, null));
+
+            List<String> statuses = new ArrayList<>();
+            AntigravityStreamParser.ParsedStream parsed =
+                    AntigravityStreamParser.parseReviewStream(
+                            new StringReader(stream), null, statuses::add, null);
+
+            assertThat(AntigravityStreamParser.requireRawOutput(parsed, parsed.charsRead(), ""))
+                    .isEqualTo(reviewJson);
+            assertThat(parsed.usage())
+                    .isEqualTo(new AntigravityStreamParser.Usage(1660L, 120L, 80L, 900L, 1860L, 2));
+            assertThat(statuses)
+                    .containsExactly(
+                            "Generating review…",
+                            "read_file(Path=Widget.java)",
+                            "Generating review…",
+                            "Parsing review…");
+        }
     }
 
     @Nested
@@ -227,6 +259,13 @@ class AntigravityStreamParserTest {
         if (error != null) {
             res.put("error", error);
         }
+        res.put("num_turns", 2);
+        ObjectNode usage = res.putObject("usage");
+        usage.put("input_tokens", 1660);
+        usage.put("output_tokens", 120);
+        usage.put("thinking_tokens", 80);
+        usage.put("cache_read_tokens", 900);
+        usage.put("total_tokens", 1860);
         return JSON.writeValueAsString(root);
     }
 }

@@ -137,12 +137,12 @@ class ReviewPromptsRecallAndHistoryTest {
         }
 
         @Test
-        void recallDirectiveRequiresFullFileReadsAndSymbolLookups() {
+        void recallDirectiveVerifiesDependentSymbolsWithoutMandatingFullFileReads() {
             PRReviewRequest request =
                     PRReviewRequest.builder(fakePr(), "").candidateRecall(true).build();
 
             assertThat(ReviewPrompts.buildPrompt(request))
-                    .contains("read every changed file in full")
+                    .doesNotContain("read every changed file in full")
                     .contains("look up the definition of each new or changed symbol")
                     .contains("few comments is a correct outcome does not limit this mode");
         }

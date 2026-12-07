@@ -93,24 +93,25 @@ final class CopilotSdkRuntime {
     /**
      * Replaces Copilot CLI's ~13 KB interactive coding-agent system prompt (which instructs some
      * models to emit progress updates, cap replies at 100 words, or "take as many turns as needed")
-     * with focused read-only PR analysis tool discipline.
+     * with focused read-only PR analysis tool discipline and an explicit tool-call budget meter.
      */
     static final String READ_ONLY_SYSTEM_MESSAGE =
             """
-            You are a non-interactive pull request review and code analysis engine.
+            You are a non-interactive pull request review and code analysis engine running in a \
+            read-only checkout.
             Follow the user prompt's instructions and output format strictly; never emit \
             conversational progress updates or narration before your response.
-            Tool discipline:
-            - Batch all independent grep/rg, glob, and view calls in parallel in a single turn.
-            - For grep/rg, always pass output_mode: "content", "-n": true, "-C": 5 (or "-A"/"-B"), \
-            and narrow with paths or glob so one search returns line numbers and surrounding code \
-            without opening every matching file.
-            - For view, prefer view_range around the relevant lines instead of reading whole \
-            files unless the prompt requires the full file (such as a changed .proto schema).
-            - Do not search for or re-read repository guidance .md files already supplied in \
-            <repo_guidelines>.
-            - Stop calling tools as soon as candidate findings are verified or ruled out; 1-3 \
-            focused tool waves are sufficient for most pull requests.""";
+            Available tools: view, grep, glob (session budget: up to """
+                    + MAX_SESSION_TOOL_CALLS
+                    + """
+             approved tool calls; write, shell, and network tools are disabled):
+            - Batch independent grep/rg, glob, and view calls in parallel in a single turn.
+            - For grep/rg, pass output_mode: "content", "-n": true, "-C": 5 (or "-A"/"-B"), \
+            and narrow with paths or glob so one search returns line numbers and surrounding code.
+            - For view, prefer view_range around relevant lines rather than whole-file reads \
+            unless full-file context is needed (such as a changed .proto schema).
+            - Skip searching for or re-reading repository guidance .md files already supplied in \
+            <repo_guidelines>, and pace your tool budget so you finish with the required output.""";
 
     static final String TOOL_FREE_SYSTEM_MESSAGE =
             "You are a non-interactive pull request review engine. Follow the user prompt's"

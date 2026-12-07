@@ -12,20 +12,23 @@ guidance.
   dispatch, operation-scoped cancellation, and workspace/guideline/model-discovery helpers. Tests:
   `ReviewSessionServiceTest`, `ReviewSessionServiceAntigravityTest`,
   `ReviewSessionServiceHostCodeIntelligenceTest`.
-- `review/ClaudeService.java` - Claude CLI execution, tool-use status, and process lifecycle.
-  Tests: `ClaudeServiceTest`.
+- `review/ClaudeService.java` - Claude CLI execution (`--system-prompt` replacement with explicit
+  turn budget), tool-use status, and process lifecycle. Tests: `ClaudeServiceTest`,
+  `HybridHarnessContractTest`.
 - `review/ClaudeStreamParser.java` - Stateless parser for the CLI's `stream-json` output: final
   review text, the error subtype and session ID that drive `--resume`, and streamed status/chunk
   callbacks. Tests: `ClaudeStreamParserTest`.
 - `review/AntigravityService.java` - Antigravity CLI (`agy`) headless `stream-json` execution,
-  single-turn stdin framing, tool-use status, and cancellation. Tests: `AntigravityServiceTest`.
+  live NDJSON stdout streaming, scoped isolated-workspace reuse (`openWorkspaceScope`), bounded
+  subprocess concurrency, and cancellation. Tests: `AntigravityServiceTest` and
+  `AntigravityServiceRuntimeTest`, sharing `AntigravityServiceTestSupport`.
 - `review/AntigravityIsolatedWorkspace.java` - Zero-trust temp workspace around an untrusted PR
-  worktree: empty `.git/` boundary marker, restricted `pr-pilot-reviewer` agent, `--settings`
-  permission rules, and safe top-level links/Windows junctions excluding repo-local agent/hook
-  directories. Tests: `AntigravityIsolatedWorkspaceTest`.
-- `review/AntigravityStreamParser.java` - Stateless parser for `agy` NDJSON events, relativizing
-  isolated-workspace paths in tool status back to the checkout. Tests:
-  `AntigravityStreamParserTest`.
+  worktree: empty `.git/` boundary marker, restricted `pr-pilot-reviewer` agent with non-interactive
+  tool-discipline `# System Prompt`, `--settings` permission rules, and safe top-level links/Windows
+  junctions excluding repo-local agent/hook directories. Tests: `AntigravityIsolatedWorkspaceTest`.
+- `review/AntigravityStreamParser.java` - Stateless parser for `agy` NDJSON events, live review/chat
+  stream handling, status deduplication, isolated-workspace path relativization, and per-call
+  `Usage` token/turn metrics. Tests: `AntigravityStreamParserTest`.
 - `review/PromptResources.java` and `src/main/resources/review-prompts/` - UTF-8 loader (normalizing
   CRLF) for the packaged Markdown prompt templates and checklists, plus deterministic SHA-256
   derivation for `ReviewPrompts.PROMPT_VERSION`. Tests: `PromptResourcesTest`.
@@ -44,10 +47,11 @@ guidance.
   `ReviewDownstreamContextPromptsTest` covers transitive identity/result-completeness checks,
   permitted external contract evidence, chunked propagation, and critique re-verification.
 - `review/ReviewHygienePrompts.java`, `ReviewRulePrompts.java`, and `ReviewCritiquePrompts.java` -
-  Recall-mode hygiene pass, review-rule selection and per-rule review, and self-critique (with
-  reviewer corroboration, and opt-in drop reasons) prompts. Tests: `ReviewRulePromptsTest`,
-  `ReviewCritiquePromptsTest`, `ReviewCritiquePromptsDropReasonsTest`;
-  hygiene coverage lives in `ReviewPromptsRecallAndHistoryTest`.
+  Recall-mode hygiene pass, review-rule selection (with mechanical `<diff_signals>`) and single/batched
+  rule review, and self-critique (with reviewer corroboration, and opt-in drop reasons) prompts.
+  Tests: `ReviewRulePromptsTest`, `ReviewCritiquePromptsTest`,
+  `ReviewCritiquePromptsDropReasonsTest`; hygiene coverage lives in
+  `ReviewPromptsRecallAndHistoryTest`.
 - `review/ReviewChatPrompts.java` - PR chat prompt from a `ChatContext`: section budgets, diff file
   priority, workspace guidance, and the recorded history question. Tests: `ReviewChatPromptsTest`.
 - `review/DiffFiles.java` - Splits a unified diff into per-file sections with line counts; shared by
@@ -87,9 +91,10 @@ guidance.
 - `review/ReviewStageReplay.java` - Replays frozen primary-pass JSON into `ReviewPipelineService`
   either deterministically from recorded stage fixtures or with live downstream stages for
   `review-benchmark`'s `stageEval` harness (`ReviewStageReplayTest`).
-- `review/ReviewPipelineFindings.java` - Post-validation bookkeeping: restores the hygiene and rule
-  findings validation dropped, reports dropped findings and why when asked, and strips reviewer
-  labels no candidate earned from rule findings. Tests: `ReviewPipelineFindingsTest`.
+- `review/ReviewPipelineFindings.java` - Post-validation bookkeeping: caps non-`"issue"` hygiene
+  suggestions (`capHygieneSuggestions`), restores the hygiene and rule findings validation dropped,
+  reports dropped findings and why when asked, and strips reviewer labels no candidate earned from
+  rule findings. Tests: `ReviewPipelineFindingsTest`, `HybridHarnessContractTest`.
 - `review/BaseCommitContext.java` - Trusted guidance files (configured globs, then defaults),
   changed-file commit history and textual call sites read only from the PR base commit's git
   objects, plus each changed `.proto` schema's delta against the diff's old side (merge base or
@@ -116,10 +121,11 @@ guidance.
   structured YAML rules (name, description, trigger, prompt) and always-selected unstructured files,
   merged with the built-in rules in `src/main/resources/review-rules/` (a folder rule with the same
   name overrides a built-in one). Tests: `LocalReviewRulesTest`.
-- `review/ReviewRulesPass.java` - Trigger selection call plus one read-only agent per selected rule
-  (3 concurrent, 25 cap, 12-minute deadline); findings get a ` (rule: <name>)` rationale suffix.
-  Tests: `ReviewRulesPassTest`; pipeline wiring in `ReviewPipelineServiceTest` and
-  `ReviewPipelineRulesAndHygieneTest`.
+- `review/ReviewRulesPass.java` - Trigger selection call plus bounded read-only agent batches over
+  selected rules (`MAX_STRUCTURED_RULES_PER_BATCH = 3` for structured rules, 1 per unstructured
+  rule, 3 concurrent batches, 25-rule cap, 12-minute deadline); findings get a ` (rule: <name>)`
+  rationale suffix. Tests: `ReviewRulesPassTest`, `ReviewRulesPassBatchingTest`; pipeline wiring in
+  `ReviewPipelineServiceTest` and `ReviewPipelineRulesAndHygieneTest`.
 - `review/ChangedSymbols.java` - Extracts the existing declarations a diff changes (removed-line
   declarations, then hunk-header context) for the call-site search; a changed `.proto` element also
   carries the names generated code gives it. Tests: `ChangedSymbolsTest`.

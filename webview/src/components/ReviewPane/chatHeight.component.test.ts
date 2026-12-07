@@ -1,6 +1,6 @@
-import { render } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { createElement } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   CHAT_HEIGHT_KEY,
   DEFAULT_CHAT_HEIGHT,
@@ -13,6 +13,7 @@ import {
   saveChatHeight,
 } from './chatHeight'
 import { ReviewPane } from './ReviewPane'
+import { diffWithFiles, hostMessage, installHost, loadNoDraft, outgoingOf, pr } from './reviewPaneTestUtils'
 
 describe('loadChatHeight', () => {
   it('falls back when a legacy persisted height cannot fit the chat controls', () => {
@@ -83,13 +84,126 @@ describe('loadChatHeight', () => {
 })
 
 describe('ReviewPane layout notifications', () => {
+  afterEach(() => {
+    delete (window as unknown as { cefQuery?: unknown }).cefQuery
+  })
+
   it('does not send a webviewLayoutChanged message when no PR is selected', () => {
-    const cefQuery = vi.fn()
-    Object.assign(window, { cefQuery })
+    const cefQuery = installHost()
 
     render(createElement(ReviewPane, { pr: null }))
 
     expect(cefQuery).not.toHaveBeenCalled()
+  })
+
+  it('notifies the host across review state transitions and chat open/close', () => {
+    const cefQuery = installHost()
+    const diff = diffWithFiles(1)
+
+    render(createElement(ReviewPane, { pr }))
+    loadNoDraft(diff)
+    expect(outgoingOf(cefQuery, 'webviewLayoutChanged').map((entry) => entry.reason)).toEqual([
+      'review-state:draftLoading',
+      'review-state:noDraft',
+    ])
+
+    cefQuery.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: 'Generate Review' }))
+    act(() => {
+      hostMessage({
+        type: 'reviewResult',
+        prKey: 'acme/widget#42',
+        result: { summary: 'Done.', verdict: 'COMMENT', lineComments: [] },
+        diff,
+        validationDiff: diff,
+      })
+    })
+    const [save] = outgoingOf(cefQuery, 'saveDraft')
+    act(() => {
+      hostMessage({
+        type: 'draftSaved',
+        prKey: 'acme/widget#42',
+        reviewId: 'draft-1',
+        saveId: save.saveId as number,
+        commentsDropped: false,
+      })
+    })
+
+    expect(outgoingOf(cefQuery, 'webviewLayoutChanged').map((entry) => entry.reason)).toEqual([
+      'review-state:generating',
+      'review-state:reviewUnsaved',
+      'review-state:draftPresent',
+    ])
+
+    cefQuery.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: 'Chat' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Chat' }))
+
+    expect(outgoingOf(cefQuery, 'webviewLayoutChanged').map((entry) => entry.reason)).toEqual([
+      'chat-panel',
+      'chat-panel',
+    ])
+  })
+
+  it('notifies the host when the scroll body resizes inside a fixed pane height', () => {
+    const originalResizeObserver = window.ResizeObserver
+    const callbacks: ResizeObserverCallback[] = []
+    class ControlledResizeObserver {
+      constructor(callback: ResizeObserverCallback) {
+        callbacks.push(callback)
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    Object.defineProperty(window, 'ResizeObserver', { writable: true, value: ControlledResizeObserver })
+
+    try {
+      const cefQuery = installHost()
+      render(createElement(ReviewPane, { pr }))
+
+      const pane = screen.getByTestId('review-pane-content')
+      const body = screen.getByTestId('review-scroll-body')
+      let bodyHeight = 880
+      vi.spyOn(pane, 'getBoundingClientRect').mockImplementation(() => ({
+        height: 940,
+        width: 1000,
+        top: 0,
+        left: 0,
+        bottom: 940,
+        right: 1000,
+        x: 0,
+        y: 0,
+        toJSON: () => ({}),
+      }))
+      vi.spyOn(body, 'getBoundingClientRect').mockImplementation(() => ({
+        height: bodyHeight,
+        width: 1000,
+        top: 60,
+        left: 0,
+        bottom: 60 + bodyHeight,
+        right: 1000,
+        x: 0,
+        y: 60,
+        toJSON: () => ({}),
+      }))
+
+      act(() => {
+        for (const callback of callbacks) callback([], {} as ResizeObserver)
+      })
+      cefQuery.mockClear()
+
+      bodyHeight = 835
+      act(() => {
+        for (const callback of callbacks) callback([], {} as ResizeObserver)
+      })
+
+      expect(outgoingOf(cefQuery, 'webviewLayoutChanged')).toEqual([
+        expect.objectContaining({ reason: 'review-body-bounds' }),
+      ])
+    } finally {
+      Object.defineProperty(window, 'ResizeObserver', { writable: true, value: originalResizeObserver })
+    }
   })
 })
 

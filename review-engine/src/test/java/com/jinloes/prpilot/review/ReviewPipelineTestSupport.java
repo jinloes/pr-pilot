@@ -79,7 +79,7 @@ final class ReviewPipelineTestSupport {
                 observe("rule-selection", prompt);
                 return ruleSelection;
             }
-            if (prompt.contains(RULE_AGENT_MARKER)) {
+            if (isRuleAgentPrompt(prompt)) {
                 observe("rule", prompt);
                 return emptyReviewJson();
             }
@@ -162,13 +162,39 @@ final class ReviewPipelineTestSupport {
 
     static final String RULE_SELECTION_MARKER = "deciding which review rules apply";
     static final String RULE_AGENT_MARKER = "applying exactly one review rule";
+    static final String RULE_BATCH_AGENT_MARKER = "applying a batch of review rules";
     private static final Pattern RULE_NAME =
             Pattern.compile("<review_rule>\\n[^\\n]*\\n\\nname: (\\S+)");
+    private static final Pattern RULE_BATCH_SECTION =
+            Pattern.compile("(?s)<review_rules>\\n(.*?)\\n</review_rules>");
+    private static final Pattern BATCH_RULE_NAME = Pattern.compile("(?m)^name: (\\S+)$");
 
-    /** The rule name a rule-agent prompt applies. */
+    static boolean isRuleAgentPrompt(String prompt) {
+        return prompt.contains(RULE_AGENT_MARKER) || prompt.contains(RULE_BATCH_AGENT_MARKER);
+    }
+
+    /** The rule names a single-rule or batched rule-agent prompt applies. */
+    static List<String> ruleNames(String prompt) {
+        Matcher single = RULE_NAME.matcher(prompt);
+        if (single.find()) {
+            return List.of(single.group(1));
+        }
+        Matcher batchSection = RULE_BATCH_SECTION.matcher(prompt);
+        if (!batchSection.find()) {
+            return List.of();
+        }
+        List<String> names = new ArrayList<>();
+        Matcher entries = BATCH_RULE_NAME.matcher(batchSection.group(1));
+        while (entries.find()) {
+            names.add(entries.group(1));
+        }
+        return List.copyOf(names);
+    }
+
+    /** The rule name a single-rule agent prompt applies (or first rule of a batch). */
     static String ruleName(String prompt) {
-        Matcher matcher = RULE_NAME.matcher(prompt);
-        return matcher.find() ? matcher.group(1) : "";
+        List<String> names = ruleNames(prompt);
+        return names.isEmpty() ? "" : names.get(0);
     }
 
     /** A rule agent's scripted behavior: return {@code json}, or block, or fail. */
@@ -250,14 +276,39 @@ final class ReviewPipelineTestSupport {
                 if (FAIL.equals(next)) throw new IOException("scripted selection failure");
                 return next;
             }
-            if (prompt.contains(RULE_AGENT_MARKER)) {
+            if (isRuleAgentPrompt(prompt)) {
                 ruleCalls.add(call);
                 ruleStatusConsumers.add(onStatus);
                 callOrder.add("rule");
                 peakInFlightRules.accumulateAndGet(inFlightRules.incrementAndGet(), Math::max);
                 try {
-                    RuleScript script = ruleScripts.get(ruleName(prompt));
-                    return script == null ? emptyReviewJson() : script.run(prompt);
+                    List<String> names = ruleNames(prompt);
+                    if (names.size() <= 1) {
+                        RuleScript script = ruleScripts.get(names.isEmpty() ? "" : names.get(0));
+                        return script == null ? emptyReviewJson() : script.run(prompt);
+                    }
+                    List<LineComment> merged = new ArrayList<>();
+                    for (String name : names) {
+                        RuleScript script = ruleScripts.get(name);
+                        if (script == null) continue;
+                        ReviewResult part =
+                                ReviewResultParser.parseReview(
+                                        script.run(prompt),
+                                        ReviewResultParser.RECALL_MAX_LINE_COMMENTS);
+                        for (LineComment comment : part.getLineComments()) {
+                            comment.setRationale(
+                                    ReviewRulesPass.withRuleSuffix(comment.getRationale(), name));
+                            merged.add(comment);
+                        }
+                    }
+                    return JSON.writeValueAsString(
+                            Map.of(
+                                    "summary",
+                                    "rule",
+                                    "verdict",
+                                    "COMMENT",
+                                    "lineComments",
+                                    merged));
                 } finally {
                     inFlightRules.decrementAndGet();
                 }

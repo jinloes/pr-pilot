@@ -1,32 +1,28 @@
 package com.jinloes.prpilot.review;
 
+import static com.jinloes.prpilot.review.AntigravityServiceTestSupport.agentDeltaFrame;
+import static com.jinloes.prpilot.review.AntigravityServiceTestSupport.resultFrame;
+import static com.jinloes.prpilot.review.AntigravityServiceTestSupport.reviewJson;
+import static com.jinloes.prpilot.review.AntigravityServiceTestSupport.sampleReviewRequest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jinloes.prpilot.model.PRReviewRequest;
-import com.jinloes.prpilot.model.PullRequest;
 import com.jinloes.prpilot.model.ReviewResult;
-import java.io.ByteArrayInputStream;
+import com.jinloes.prpilot.review.AntigravityServiceTestSupport.StubProcess;
 import java.io.ByteArrayOutputStream;
-import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class AntigravityServiceTest {
-
-    private static final ObjectMapper JSON = new ObjectMapper();
 
     @Nested
     class PrepareCommand {
@@ -141,41 +137,14 @@ class AntigravityServiceTest {
             AntigravityService service =
                     new AntigravityService(tempDir.toString()) {
                         @Override
-                        Process buildProcess(
-                                AntigravityIsolatedWorkspace workspace,
-                                File stdoutFile,
-                                String model)
-                                throws IOException {
+                        Process buildProcess(AntigravityIsolatedWorkspace workspace, String model) {
                             seenIsolatedDirs.add(workspace.isolatedDir());
                             assertThat(workspace.isolatedDir().resolve("Widget.java")).exists();
-                            if (stdoutFile != null) {
-                                Files.writeString(
-                                        stdoutFile.toPath(), ndjsonLine, StandardCharsets.UTF_8);
-                            }
                             return new StubProcess(0, ndjsonLine, "", capturedStdin);
                         }
                     };
 
-            PullRequest pr =
-                    new PullRequest(
-                            "Add Widget",
-                            "https://github.com/acme/widgets/pull/1",
-                            "acme",
-                            "widgets",
-                            1,
-                            "",
-                            "alice",
-                            "2026-01-01T00:00:00Z",
-                            false);
-            PRReviewRequest req =
-                    PRReviewRequest.builder(
-                                    pr,
-                                    "diff --git a/Widget.java b/Widget.java\n"
-                                            + "--- a/Widget.java\n"
-                                            + "+++ b/Widget.java\n"
-                                            + "@@ -1 +1 @@\n"
-                                            + "+class Widget {}\n")
-                            .build();
+            PRReviewRequest req = sampleReviewRequest(1, "Add Widget");
 
             ReviewResult result = service.reviewPR(req, "gemini-3.8-flash-high", ignored -> {});
             assertThat(result.getSummary()).isEqualTo("Looks clean.");
@@ -191,10 +160,7 @@ class AntigravityServiceTest {
             AntigravityService chatService =
                     new AntigravityService(tempDir.toString()) {
                         @Override
-                        Process buildProcess(
-                                AntigravityIsolatedWorkspace workspace,
-                                File stdoutFile,
-                                String model) {
+                        Process buildProcess(AntigravityIsolatedWorkspace workspace, String model) {
                             assertThat(model).isEqualTo("claude-sonnet-4-6");
                             return new StubProcess(0, chatStream, "", new ByteArrayOutputStream());
                         }
@@ -218,10 +184,7 @@ class AntigravityServiceTest {
             AntigravityService failingService =
                     new AntigravityService(tempDir.toString()) {
                         @Override
-                        Process buildProcess(
-                                AntigravityIsolatedWorkspace workspace,
-                                File stdoutFile,
-                                String model) {
+                        Process buildProcess(AntigravityIsolatedWorkspace workspace, String model) {
                             return new StubProcess(
                                     2, "", "flag provided but not defined: -bogus", closedPipe);
                         }
@@ -233,90 +196,6 @@ class AntigravityServiceTest {
                                             "Review this", null, false, 5_000, ignored -> {}))
                     .isInstanceOf(IOException.class)
                     .hasMessage("agy exited 2: flag provided but not defined: -bogus");
-        }
-    }
-
-    private static String reviewJson(String summary, String verdict) throws IOException {
-        ObjectNode root = JSON.createObjectNode();
-        root.put("summary", summary);
-        root.put("verdict", verdict);
-        root.putArray("lineComments");
-        return JSON.writeValueAsString(root);
-    }
-
-    private static String agentDeltaFrame(String textDelta) throws IOException {
-        ObjectNode root = JSON.createObjectNode();
-        root.put("event", "step_update");
-        ObjectNode step = root.putObject("step_update");
-        step.put("state", "ACTIVE");
-        step.put("step_type", "agent_response");
-        step.put("text_delta", textDelta);
-        return JSON.writeValueAsString(root);
-    }
-
-    private static String resultFrame(String status, String response) throws IOException {
-        ObjectNode root = JSON.createObjectNode();
-        root.put("event", "result");
-        ObjectNode res = root.putObject("result");
-        res.put("status", status);
-        res.put("response", response);
-        return JSON.writeValueAsString(root);
-    }
-
-    private static final class StubProcess extends Process {
-        private final int exitCode;
-        private final ByteArrayInputStream stdout;
-        private final ByteArrayInputStream stderr;
-        private final OutputStream stdin;
-
-        StubProcess(int exitCode, String stdoutText, String stderrText, OutputStream stdin) {
-            this.exitCode = exitCode;
-            this.stdout = new ByteArrayInputStream(stdoutText.getBytes(StandardCharsets.UTF_8));
-            this.stderr = new ByteArrayInputStream(stderrText.getBytes(StandardCharsets.UTF_8));
-            this.stdin = stdin;
-        }
-
-        @Override
-        public OutputStream getOutputStream() {
-            return stdin;
-        }
-
-        @Override
-        public InputStream getInputStream() {
-            return stdout;
-        }
-
-        @Override
-        public InputStream getErrorStream() {
-            return stderr;
-        }
-
-        @Override
-        public int waitFor() {
-            return exitCode;
-        }
-
-        @Override
-        public boolean waitFor(long timeout, TimeUnit unit) {
-            return true;
-        }
-
-        @Override
-        public int exitValue() {
-            return exitCode;
-        }
-
-        @Override
-        public void destroy() {}
-
-        @Override
-        public Process destroyForcibly() {
-            return this;
-        }
-
-        @Override
-        public boolean isAlive() {
-            return false;
         }
     }
 }

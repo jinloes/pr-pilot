@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { createElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
@@ -119,5 +119,41 @@ describe('setup overlay routing', () => {
     } finally {
       Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: previousWidth })
     }
+  })
+
+  it('notifies the host on split-divider commits and document visibility restore', () => {
+    renderApp()
+    const cefQuery = (window as unknown as { cefQuery: ReturnType<typeof vi.fn> }).cefQuery
+    hostMessage({ type: 'prListLoaded', prs: [pr] })
+    cefQuery.mockClear()
+
+    const separator = screen.getByRole('separator', { name: 'Resize pull request list' })
+    fireEvent.keyDown(separator, { key: 'ArrowRight' })
+
+    const originalVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState')
+    try {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+      act(() => {
+        document.dispatchEvent(new Event('visibilitychange'))
+      })
+    } finally {
+      if (originalVisibility) {
+        Object.defineProperty(document, 'visibilityState', originalVisibility)
+      } else {
+        delete (document as unknown as { visibilityState?: unknown }).visibilityState
+      }
+    }
+
+    const reasons = cefQuery.mock.calls
+      .map(([arg]) => JSON.parse((arg as { request: string }).request) as Record<string, unknown>)
+      .filter((message) => message.type === 'webviewLayoutChanged')
+      .map((message) => message.reason)
+
+    expect(reasons).toEqual(['pane-divider', 'document-visible'])
   })
 })

@@ -41,7 +41,11 @@ class ReviewPromptsTest {
                             CopilotSdkRuntime.READ_ONLY_SYSTEM_MESSAGE,
                             CopilotSdkRuntime.TOOL_FREE_SYSTEM_MESSAGE,
                             CopilotSdkRuntime.TOOL_BUDGET_REJECT_MESSAGE,
+                            ClaudeService.READ_ONLY_SYSTEM_MESSAGE,
+                            ClaudeService.TOOL_FREE_SYSTEM_MESSAGE,
                             ClaudeService.RESUME_NUDGE,
+                            AntigravityIsolatedWorkspace.READ_ONLY_SYSTEM_MESSAGE,
+                            AntigravityIsolatedWorkspace.TOOL_FREE_SYSTEM_MESSAGE,
                             SemanticSkillBundle.load().instructions(),
                             "flag-off-companion-leak");
 

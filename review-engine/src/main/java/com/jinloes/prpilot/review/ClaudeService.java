@@ -77,14 +77,40 @@ public class ClaudeService {
     static final String READ_ONLY_TOOLS = "Read Grep Glob";
 
     /**
-     * The sandboxing arguments passed on every Claude spawn, in order. Together they restrict the
-     * process to {@link #READ_ONLY_TOOLS}, stop it prompting for escalation, and deny it any MCP
-     * server the user has configured — an untrusted PR must not reach a network or write tool
-     * through an inherited MCP config. Held as a constant so the guarantee is assertable without
-     * spawning a process; {@code ClaudeServiceTest} pins the exact contents.
+     * Replaces Claude Code's ~8.5K-token interactive coding-agent prompt with a compact,
+     * non-interactive read-only review contract and explicit turn budget. Kept single-line and free
+     * of batch metacharacters ({@code "&|<>^%!}) so Windows {@code claude.cmd} shims pass {@link
+     * BinaryLocator#validateWindowsBatchToken} directly without temp files.
+     */
+    static final String READ_ONLY_SYSTEM_MESSAGE =
+            "You are a non-interactive pull request review and code analysis engine running in a"
+                    + " read-only checkout. Available tools: Read, Grep, Glob (turn budget: up to "
+                    + REVIEW_MAX_TURNS
+                    + " turns for reviews, "
+                    + DEFAULT_MAX_TURNS
+                    + " for chat; write, shell, and network tools are disabled). Batch independent"
+                    + " searches and line-range reads in parallel, skip re-reading repository"
+                    + " guidance .md files already supplied in repo_guidelines, and pace your"
+                    + " budget to finish cleanly. Follow the prompt instructions and output format"
+                    + " strictly without conversational preamble.";
+
+    static final String TOOL_FREE_SYSTEM_MESSAGE =
+            "You are a non-interactive pull request review engine. Tool access is disabled for"
+                    + " this call; follow the prompt instructions and output format strictly"
+                    + " without conversational preamble.";
+
+    /**
+     * The sandboxing arguments passed on every Claude spawn, in order. Together they replace Claude
+     * Code's interactive coding-agent system prompt, restrict the process to {@link
+     * #READ_ONLY_TOOLS}, stop it prompting for escalation, and deny it any MCP server the user has
+     * configured — an untrusted PR must not reach a network or write tool through an inherited MCP
+     * config. Held as a constant so the guarantee is assertable without spawning a process; {@code
+     * ClaudeServiceTest} pins the exact contents.
      */
     static final List<String> SAFE_CLI_ARGS =
             List.of(
+                    "--system-prompt",
+                    READ_ONLY_SYSTEM_MESSAGE,
                     "--tools",
                     READ_ONLY_TOOLS,
                     "--permission-mode",
@@ -97,6 +123,8 @@ public class ClaudeService {
 
     static final List<String> NO_TOOL_CLI_ARGS =
             List.of(
+                    "--system-prompt",
+                    TOOL_FREE_SYSTEM_MESSAGE,
                     "--tools",
                     "",
                     "--permission-mode",

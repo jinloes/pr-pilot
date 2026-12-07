@@ -17,7 +17,7 @@ import java.util.Set;
  */
 final class ReviewResultMerger {
     static final int MAX_COMMENTS = 20;
-    private static final Comparator<LineComment> BY_PRIORITY =
+    static final Comparator<LineComment> BY_PRIORITY =
             Comparator.comparingInt(ReviewResultMerger::priority)
                     .reversed()
                     .thenComparing(LineComment::getFile)
@@ -120,24 +120,31 @@ final class ReviewResultMerger {
 
     static int priority(LineComment comment) {
         int severity =
-                switch (comment.getSeverity()) {
-                    case "blocker" -> 40;
-                    case "major" -> 30;
-                    case "minor" -> 20;
-                    case "nit" -> 10;
+                switch (comment.getSeverity() == null ? "" : comment.getSeverity()) {
+                    case "blocker" -> 400;
+                    case "major" -> 300;
+                    case "minor" -> 200;
+                    case "nit" -> 100;
+                    default -> 0;
+                };
+        int type =
+                switch (comment.getType() == null ? "" : comment.getType()) {
+                    case "issue" -> 30;
+                    case "suggestion" -> 20;
+                    case "note" -> 10;
                     default -> 0;
                 };
         int confidence =
-                switch (comment.getConfidence()) {
+                switch (comment.getConfidence() == null ? "" : comment.getConfidence()) {
                     case "high" -> 3;
                     case "medium" -> 2;
                     case "low" -> 1;
                     default -> 0;
                 };
-        return severity + confidence;
+        return severity + type + confidence;
     }
 
-    private static String verdict(List<LineComment> comments) {
+    static String verdict(List<LineComment> comments) {
         boolean blocking =
                 comments.stream()
                         .anyMatch(

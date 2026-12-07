@@ -219,6 +219,42 @@ class ReviewPipelineFindingsTest {
                     .hasSize(1);
         }
 
+        @Test
+        void capHygieneSuggestionsBoundsNonIssueNitsWhileKeepingEveryIssue() {
+            LineComment secIssue1 = new LineComment("A.java", 1, "issue", "Logs bearer token.");
+            secIssue1.setSeverity("major");
+            secIssue1.setCategory("security");
+            secIssue1.setConfidence("high");
+
+            LineComment protoIssue2 =
+                    new LineComment("B.proto", 2, "issue", "Missing reserved field number.");
+            protoIssue2.setSeverity("minor");
+            protoIssue2.setCategory("compatibility");
+            protoIssue2.setConfidence("high");
+
+            List<LineComment> flood = new ArrayList<>();
+            flood.add(secIssue1);
+            flood.add(protoIssue2);
+            for (int i = 1; i <= 10; i++) {
+                LineComment docNit =
+                        new LineComment("Doc" + i + ".md", i, "suggestion", "Doc nit " + i);
+                docNit.setSeverity(i == 5 ? "minor" : "nit");
+                docNit.setCategory("maintainability");
+                docNit.setConfidence("high");
+                flood.add(docNit);
+            }
+
+            ReviewResult capped =
+                    ReviewPipelineFindings.capHygieneSuggestions(
+                            new ReviewResult("", "COMMENT", flood));
+
+            assertThat(capped.getVerdict()).isEqualTo("REQUEST_CHANGES");
+            assertThat(capped.getLineComments())
+                    .hasSize(2 + ReviewPipelineFindings.MAX_HYGIENE_SUGGESTIONS)
+                    .extracting(LineComment::getBody)
+                    .contains("Logs bearer token.", "Missing reserved field number.", "Doc nit 5");
+        }
+
         private static ReviewResult result(LineComment... comments) {
             return new ReviewResult("ok", "COMMENT", new ArrayList<>(List.of(comments)));
         }

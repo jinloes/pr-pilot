@@ -43,11 +43,15 @@ cancellation.
 The IntelliJ host uses JCEF off-screen rendering (OSR) and attaches its layout-managed component
 directly to the editor-tab container. Do not replace this with heavyweight native rendering or call
 `CefBrowser.wasResized` during ordinary Swing layout: on macOS, the native child window can retain
-an intermediate height and clip the webview. JCEF OSR can also retain stale pixels after DOM
-elements move without changing the browser viewport; dynamic webview geometry changes must send
-`webviewLayoutChanged` so IntelliJ can debounce a targeted `CefBrowser.invalidate` after React
-commits the layout. VS Code validates and consumes the same parity message but needs no host
-repaint.
+an intermediate height and clip the webview. JCEF OSR blits only the latest frame's `dirtyRects`
+into its backing `VolatileImage`, so it can retain unpainted or stale bands when DOM elements
+redistribute height inside a fixed viewport or when Swing recreates/restores the `VolatileImage`
+(window activation, deiconification, tab reveal, or monitor/DPI change). Dynamic webview geometry
+changes (review state transitions, footer/banner/chat mount or resize, divider commits, and
+scroll-body height changes) must send `webviewLayoutChanged` so IntelliJ debounces
+`CefBrowser.invalidate`, and `WebviewBrowserController` also invalidates on showing,
+`graphicsConfiguration`, and ancestor-window restore events. VS Code validates and consumes the
+same parity message as a no-op.
 
 ### Webview accessibility tooling
 Webview development runs dev-only runtime accessibility scans via `@axe-core/react` in `main.tsx` so

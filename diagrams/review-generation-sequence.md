@@ -119,7 +119,7 @@ sequenceDiagram
         Pipeline->>Pipeline: LocalReviewRules loads built-in rules, then bounded local rule files that override them by name (fail-open)
     end
 
-    Note over Pipeline,Provider: Copilot reviews open one shared RuntimeClient scope across every stage and rule session.<br/>Ordinary reviews overlap ReviewRulesPass and recall hygiene with primary/supervision (deep reviews stay stage-ordered).
+    Note over Pipeline,Provider: Copilot and Antigravity reviews open one shared runtime/workspace scope across every stage and rule batch.<br/>Ordinary reviews overlap ReviewRulesPass and recall hygiene with primary/supervision (deep reviews stay stage-ordered).
     alt Direct review
         Pipeline->>Provider: Primary review with read-only worktree tools, of the 250 KB review diff for single-pass or the 1 MB validation diff for IntelliJ-assisted deep review
         Provider-->>Pipeline: Review JSON and inspection ledger
@@ -156,12 +156,12 @@ sequenceDiagram
 
     opt Review rules loaded
         opt Any structured rule
-            Pipeline->>Provider: Tool-free trigger selection over metadata, changed files and rule triggers
+            Pipeline->>Provider: Tool-free trigger selection over metadata, changed files, mechanical diff_signals and rule triggers
             Provider-->>Pipeline: Triggered rule names (failure or bad output applies every rule)
         end
-        loop Each selected rule (at most 25, 3 concurrently, 12-minute phase deadline)
-            Pipeline->>Provider: Read-only rule agent with MCP disabled, one rule only
-            Provider-->>Pipeline: Rule findings tagged "(rule: name)" (a failed rule is skipped)
+        loop Selected rule batches (up to 3 structured rules/batch, 1 per .md rule; at most 25 rules, 3 batches concurrently, 12-minute deadline)
+            Pipeline->>Provider: Read-only rule agent with MCP disabled
+            Provider-->>Pipeline: Rule findings tagged "(rule: name)" (a failed batch reports each rule and is skipped)
         end
         Pipeline->>Pipeline: Merge rule findings into the draft
     end

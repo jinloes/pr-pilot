@@ -1,5 +1,6 @@
 package com.jinloes.prpilot.review;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -9,6 +10,7 @@ import com.jinloes.prpilot.model.ReviewResult;
 import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -17,6 +19,7 @@ import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.Strings;
 
 /**
  * Stage-level replay seam over {@link ReviewPipelineService} for fast evaluation suites.
@@ -31,6 +34,10 @@ public final class ReviewStageReplay {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final Pattern RULE_NAME_HEADER =
             Pattern.compile("<review_rule>(?:\\RThe rule to apply:\\R)?\\s*name:\\s*([^\\r\\n]+)");
+    private static final Pattern REVIEW_RULES_SECTION =
+            Pattern.compile("(?s)<review_rules>(.*?)</review_rules>");
+    private static final Pattern BATCH_RULE_NAME_LINE =
+            Pattern.compile("(?m)^name:\\s*([^\\r\\n]+)");
 
     private ReviewStageReplay() {}
 
@@ -81,6 +88,35 @@ public final class ReviewStageReplay {
             boolean selfCritique,
             Consumer<String> onStatus)
             throws IOException, InterruptedException {
+        return replayWithLiveDownstreamStages(
+                request,
+                frozenPrimaryRawJson,
+                provider,
+                model,
+                effort,
+                workingDir,
+                selfCritique,
+                true,
+                onStatus);
+    }
+
+    /**
+     * Replays {@code frozenPrimaryRawJson} without calling a model for the primary pass (or any
+     * supervisor primary follow-up), while running anchor validation according to {@code
+     * supervisorEnabled} and delegating downstream single-turn stages (critique, rule
+     * selection/agents, hygiene) to the configured live {@code provider}.
+     */
+    public static ReviewResult replayWithLiveDownstreamStages(
+            PRReviewRequest request,
+            String frozenPrimaryRawJson,
+            ReviewProvider provider,
+            String model,
+            String effort,
+            File workingDir,
+            boolean selfCritique,
+            boolean supervisorEnabled,
+            Consumer<String> onStatus)
+            throws IOException, InterruptedException {
         Objects.requireNonNull(request, "request");
         Objects.requireNonNull(frozenPrimaryRawJson, "frozenPrimaryRawJson");
         Objects.requireNonNull(provider, "provider");
@@ -106,7 +142,7 @@ public final class ReviewStageReplay {
         Consumer<String> statusSink = onStatus != null ? onStatus : ignored -> {};
         return new ReviewPipelineService(
                         hybrid, new ChunkedReviewService(), new ReviewCoverageAnalyzer())
-                .review(request, false, selfCritique, false, statusSink, null);
+                .review(request, false, selfCritique, supervisorEnabled, statusSink, null);
     }
 
     static ReviewPassResult parseFrozenPrimary(PRReviewRequest request, String primaryRawJson)
@@ -119,6 +155,31 @@ public final class ReviewStageReplay {
     static String extractRuleName(String prompt) {
         Matcher matcher = RULE_NAME_HEADER.matcher(StringUtils.defaultString(prompt));
         return matcher.find() ? matcher.group(1).strip() : "";
+    }
+
+    static List<String> extractBatchRuleNames(String prompt) {
+        Matcher section = REVIEW_RULES_SECTION.matcher(StringUtils.defaultString(prompt));
+        if (!section.find()) {
+            return List.of();
+        }
+        List<String> names = new ArrayList<>();
+        Matcher line = BATCH_RULE_NAME_LINE.matcher(section.group(1));
+        while (line.find()) {
+            String candidate = line.group(1).strip();
+            if (!candidate.isEmpty()) {
+                names.add(candidate);
+            }
+        }
+        return List.copyOf(names);
+    }
+
+    private static boolean isDownstreamStagePrompt(String prompt) {
+        String text = StringUtils.defaultString(prompt);
+        return text.startsWith(ReviewCritiquePrompts.CRITIQUE_PREAMBLE)
+                || text.startsWith(ReviewHygienePrompts.HYGIENE_PREAMBLE)
+                || text.startsWith(ReviewRulePrompts.RULE_SELECTION_PREAMBLE)
+                || text.startsWith(ReviewRulePrompts.RULE_REVIEW_PREAMBLE)
+                || text.startsWith(ReviewRulePrompts.RULE_BATCH_REVIEW_PREAMBLE);
     }
 
     private static String emptyReviewJson(String verdict) throws IOException {
@@ -181,7 +242,41 @@ public final class ReviewStageReplay {
                 String configured = stages.ruleAgentRawJson().get(ruleName);
                 return StringUtils.isNotBlank(configured) ? configured : emptyReviewJson("COMMENT");
             }
+            if (prompt.startsWith(ReviewRulePrompts.RULE_BATCH_REVIEW_PREAMBLE)) {
+                return mergedBatchRuleJson(extractBatchRuleNames(prompt));
+            }
             return emptyReviewJson("COMMENT");
+        }
+
+        private String mergedBatchRuleJson(List<String> ruleNames) throws IOException {
+            ObjectNode root = JSON.createObjectNode();
+            root.put("summary", "");
+            root.put("verdict", "COMMENT");
+            ArrayNode mergedComments = root.putArray("lineComments");
+            for (String ruleName : ruleNames) {
+                String configured = stages.ruleAgentRawJson().get(ruleName);
+                if (StringUtils.isBlank(configured)) {
+                    continue;
+                }
+                JsonNode parsed = JSON.readTree(configured);
+                JsonNode comments = parsed.get("lineComments");
+                if (comments != null && comments.isArray()) {
+                    for (JsonNode item : comments) {
+                        if (!item.isObject()) {
+                            continue;
+                        }
+                        ObjectNode copy = item.deepCopy();
+                        String rationale = copy.path("rationale").asText("");
+                        String tag = "(rule: " + ruleName + ")";
+                        if (!Strings.CI.contains(rationale, tag)) {
+                            copy.put(
+                                    "rationale", rationale.isBlank() ? tag : rationale + " " + tag);
+                        }
+                        mergedComments.add(copy);
+                    }
+                }
+            }
+            return JSON.writeValueAsString(root);
         }
 
         @Override
@@ -222,6 +317,9 @@ public final class ReviewStageReplay {
                 boolean allowMcp,
                 Consumer<String> onStatus)
                 throws IOException, InterruptedException {
+            if (!isDownstreamStagePrompt(prompt)) {
+                return emptyReviewJson("COMMENT");
+            }
             return liveDelegate.complete(prompt, timeoutMillis, allowReadTools, allowMcp, onStatus);
         }
 

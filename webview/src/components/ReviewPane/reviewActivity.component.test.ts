@@ -63,6 +63,22 @@ describe('review activity transitions', () => {
     expect(appendReviewActivity(cancelled, 'read_file', 3_000)).toBe(cancelled)
     expect(finishReviewActivity(cancelled, 'failed', 'Review failed', 3_000)).toBe(cancelled)
   })
+
+  it('coalesces consecutive identical active status messages without resetting start time', () => {
+    const started = startReviewActivity(emptyReviewActivity(), 'Generating review…', 1_000)
+    const duplicate = appendReviewActivity(started, '  Generating review…  ', 2_500)
+
+    expect(duplicate).toBe(started)
+    expect(duplicate.entries).toEqual([{ message: 'Generating review…', startedAtMs: 1_000 }])
+
+    const reading = appendReviewActivity(duplicate, 'read_file', 3_000)
+    const resumed = appendReviewActivity(reading, 'Generating review…', 4_500)
+    expect(resumed.entries).toEqual([
+      { message: 'Generating review…', startedAtMs: 1_000, endedAtMs: 3_000 },
+      { message: 'read_file', startedAtMs: 3_000, endedAtMs: 4_500 },
+      { message: 'Generating review…', startedAtMs: 4_500 },
+    ])
+  })
 })
 
 describe('review activity formatting', () => {

@@ -8,6 +8,8 @@ import com.jinloes.prpilot.model.ReviewResult;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -103,6 +105,38 @@ class StageEvalRunnerTest {
                     .isInstanceOf(IllegalArgumentException.class);
             assertThatThrownBy(() -> StageEvalRunner.parseArgs(new String[] {"--bogus"}))
                     .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Nested
+    class MaterializeDiffWorkspace {
+
+        @Test
+        void writesPostImageLinesAtHunkOffsetsAndCleansUp() throws Exception {
+            String diff =
+                    "diff --git a/src/BatchLoader.java b/src/BatchLoader.java\n"
+                            + "index 1111111..2222222 100644\n"
+                            + "--- a/src/BatchLoader.java\n"
+                            + "+++ b/src/BatchLoader.java\n"
+                            + "@@ -18,2 +18,3 @@ class BatchLoader {\n"
+                            + "     void preloadAll(List<String> ids) {\n"
+                            + "+        ids.forEach(id -> CompletableFuture.runAsync(() -> fetch(id)));\n"
+                            + "     }\n";
+
+            Path root = StageEvalRunner.materializeDiffWorkspace(diff);
+            try {
+                Path file = root.resolve("src/BatchLoader.java");
+                assertThat(file).exists();
+                List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+                assertThat(lines.get(16)).isEqualTo("class BatchLoader {");
+                assertThat(lines.get(17)).isEqualTo("    void preloadAll(List<String> ids) {");
+                assertThat(lines.get(18))
+                        .isEqualTo(
+                                "        ids.forEach(id -> CompletableFuture.runAsync(() -> fetch(id)));");
+            } finally {
+                StageEvalRunner.deleteWorkspace(root);
+            }
+            assertThat(root).doesNotExist();
         }
     }
 }

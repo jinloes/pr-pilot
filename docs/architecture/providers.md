@@ -45,20 +45,34 @@ Because `agy` walks upward from its working directory to `.git` and loads `.agen
 `.agents/agents`, `AGENTS.md`, and `GEMINI.md`, running directly in an untrusted PR worktree could
 execute PR-authored shell hooks. Every invocation runs inside an ephemeral owner-only
 `AntigravityIsolatedWorkspace` containing an empty `.git/` boundary marker, PR Pilot's restricted
-`.agents/agents/pr-pilot-reviewer.md` (`commandExecutionPolicy: off`, empty MCP/skills/plugins, and
-either read-only tools `[read_file, find_by_name, grep_search, list_dir]` or `[]`), a generated
-`--settings` file (`toolPermission: "request-review"`, `allowNonWorkspaceAccess: false`, and
-`permissions.deny` blocking `write_file(*)`, `command(*)`, `unsandboxed(*)`, `read_url(*)`,
-`execute_url(*)`, `download_url(*)`, `mcp(*)`, plus `read_file(*)` for tool-free stages), and safe
-top-level links/Windows junctions into `projectDir` that exclude `.git`, `.agents`/`.agent`/
-`_agents`/`_agent`/`.gemini`, `AGENTS.md`, `GEMINI.md`, and symlinks escaping `projectDir`.
-`AntigravityStreamParser` relativizes any emitted isolated-workspace path back to `projectDir`.
+`.agents/agents/pr-pilot-reviewer.md` (`inheritCustomizations: false`, `inheritMcp: false`,
+`commandExecutionPolicy: off`, empty MCP/skills/plugins, `excludeDefaultComponents: true` across
+both read-enabled and tool-free stages so `agy` omits its interactive coding-agent boilerplate,
+either `[view_file, list_dir, find_by_name, grep_search]` or `[]`, and a non-interactive `# System
+Prompt` injecting the isolated workspace root path and enforcing parallel batched reads, line-range
+reads, and no `manage_task` usage), a generated `--settings` file (`toolPermission:
+"request-review"`, `allowNonWorkspaceAccess: false`, and `permissions.deny` blocking
+`manage_task(*)`, `edit_file(*)`, `write_file(*)`, `command(*)`, `unsandboxed(*)`, `search_web(*)`,
+`read_url(*)`, `execute_url(*)`, `download_url(*)`, `mcp(*)`, plus `read_file(*)` for tool-free
+stages), and safe top-level links/Windows junctions into `projectDir` that exclude `.git`,
+`.agents`/`.agent`/`_agents`/`_agent`/`.gemini`, `AGENTS.md`, `GEMINI.md`, and symlinks escaping
+`projectDir`. During a multi-stage `ReviewPipelineService` run (or standalone `reviewPR` with
+self-critique), `AntigravityService.openWorkspaceScope()` reuses at most one read-enabled and one
+tool-free isolated workspace across every stage so junctions are built once and `cwd` stays stable
+for prompt-prefix caching, while bounding concurrent `agy` subprocesses (`MAX_CONCURRENT_PROCESSES =
+3`), streaming NDJSON stdout live with consecutive-status deduplication in
+`AntigravityStreamParser` (relativizing isolated-workspace paths back to `projectDir`), and logging
+per-call token/turn `Usage` metrics from `result` events.
 
 ### Provider capability isolation
-Claude review/chat processes are granted a **read-only tool allowlist** (`--tools "Read Grep Glob"`,
-pinned by `ClaudeService.SAFE_CLI_ARGS`), use `permission-mode=dontAsk`, pass a strict empty MCP
-configuration, and read user settings only. Mutating, shell, and network tools are withheld, so the
-process can read the PR-branch worktree but cannot act on it. The review prompt still embeds the
+Claude review/chat processes replace Claude Code's ~8.5K-token interactive coding-agent system
+prompt via `--system-prompt` (`ClaudeService.READ_ONLY_SYSTEM_MESSAGE` /
+`TOOL_FREE_SYSTEM_MESSAGE`, kept single-line and free of Windows batch metacharacters so `.cmd`
+shims pass `BinaryLocator.validateWindowsBatchToken` directly, and exposing `REVIEW_MAX_TURNS` /
+`DEFAULT_MAX_TURNS` up front), are granted a **read-only tool allowlist** (`--tools "Read Grep
+Glob"`, pinned by `ClaudeService.SAFE_CLI_ARGS`), use `permission-mode=dontAsk`, pass a strict empty
+MCP configuration, and read user settings only. Mutating, shell, and network tools are withheld, so
+the process can read the PR-branch worktree but cannot act on it. The review prompt still embeds the
 bounded GitHub diff rather than asking the CLI to fetch it, and instructs the model to use the read
 tools only to confirm or attribute a finding.
 
@@ -73,9 +87,10 @@ Temporary stream output is owner-only and deleted in `finally`; raw model output
 logs.
 
 Copilot review/chat sessions replace Copilot CLI's generic interactive coding-agent system prompt
-(`SystemMessageMode.REPLACE`) with a concise non-interactive review system message that enforces
-batched parallel tool calls, `grep` with line numbers/context, `view_range` reads, and skipping
-`.md` guidance already present in `<repo_guidelines>`. They also reject all SDK permission requests
+(`SystemMessageMode.REPLACE`) with a concise non-interactive review system message that exposes the
+`MAX_SESSION_TOOL_CALLS` (40) budget up front and guides batched parallel tool calls, `grep` with
+line numbers/context, `view_range` reads, and skipping `.md` guidance already present in
+`<repo_guidelines>`. They also reject all SDK permission requests
 by default, disable infinite session compaction (`InfiniteSessionConfig.setEnabled(false)`), disable
 skills and file hooks, skip custom-instruction discovery (`setSkipCustomInstructions(true)`, since
 sanitized base-commit guidance is injected via `BaseCommitContext`), and clear
