@@ -71,11 +71,12 @@ class CopilotServiceTest {
             assertThat(clientRequest.workingDir()).isEqualTo(new File("/tmp/pr-pilot-repo"));
             assertThat(clientRequest.environment().get("HOME"))
                     .isEqualTo(System.getProperty("user.home", "/"));
+            String inheritedPath = BinaryLocator.envValue(System.getenv(), "PATH");
             assertThat(clientRequest.environment().get("PATH"))
                     .isEqualTo(
                             BinaryLocator.providerPath(
                                     System.getProperty("user.home", "/"),
-                                    System.getenv().getOrDefault("PATH", "")));
+                                    inheritedPath == null ? "" : inheritedPath));
 
             FakeRuntimeClient client = factory.lastClient;
             assertThat(client.started).isTrue();

@@ -7,13 +7,14 @@ import com.jinloes.prpilot.review.GitWorktreeService;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-import org.apache.commons.io.file.PathUtils;
-import org.apache.commons.io.file.StandardDeleteOption;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -49,7 +50,47 @@ class LocalCheckoutTest {
 
     @AfterEach
     void tearDown() throws Exception {
-        PathUtils.deleteDirectory(root, StandardDeleteOption.OVERRIDE_READ_ONLY);
+        deleteTempTree(root);
+    }
+
+    /**
+     * Clears read-only entries inside {@code dir} without passing {@code OVERRIDE_READ_ONLY} to
+     * {@code PathUtils.deleteDirectory}, which attempts to chmod {@code dir.getParent()} ({@code
+     * /tmp} on Linux) and fails with {@code Operation not permitted}.
+     */
+    static void deleteTempTree(Path dir) throws IOException {
+        if (dir == null || !Files.exists(dir)) {
+            return;
+        }
+        Files.walkFileTree(
+                dir,
+                new SimpleFileVisitor<>() {
+                    @Override
+                    public FileVisitResult preVisitDirectory(Path d, BasicFileAttributes attrs) {
+                        d.toFile().setWritable(true);
+                        return FileVisitResult.CONTINUE;
+                    }
+
+                    @Override
+                    public FileVisitResult visitFile(Path file, BasicFileAttributes attrs)
+                            throws IOException {
+                        if (!attrs.isSymbolicLink()) {
+                            file.toFile().setWritable(true);
+                        }
+                        Files.deleteIfExists(file);
+                        return FileVisitResult.CONTINUE;
+                    }
+
+                    @Override
+                    public FileVisitResult postVisitDirectory(Path d, IOException exc)
+                            throws IOException {
+                        if (exc != null) {
+                            throw exc;
+                        }
+                        Files.deleteIfExists(d);
+                        return FileVisitResult.CONTINUE;
+                    }
+                });
     }
 
     @Nested
