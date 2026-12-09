@@ -120,19 +120,19 @@ final class BinaryLocator {
         String appData = envValue(env, "APPDATA");
         String programFiles = envValue(env, "ProgramFiles");
         if (userHome != null && !userHome.isBlank()) {
-            candidates.add(new File(new File(userHome, ".local\\bin"), name).getPath());
-            candidates.add(new File(new File(userHome, ".volta\\bin"), name).getPath());
+            candidates.add(joinWindowsPath(userHome, ".local\\bin", name));
+            candidates.add(joinWindowsPath(userHome, ".volta\\bin", name));
         }
         if (localAppData != null && !localAppData.isBlank()) {
-            candidates.add(new File(new File(localAppData, name + "\\bin"), name).getPath());
-            candidates.add(new File(new File(localAppData, "Programs\\" + name), name).getPath());
-            candidates.add(new File(new File(localAppData, "Volta\\bin"), name).getPath());
+            candidates.add(joinWindowsPath(localAppData, name + "\\bin", name));
+            candidates.add(joinWindowsPath(localAppData, "Programs\\" + name, name));
+            candidates.add(joinWindowsPath(localAppData, "Volta\\bin", name));
         }
         if (programFiles != null && !programFiles.isBlank()) {
-            candidates.add(new File(new File(programFiles, "Volta"), name).getPath());
+            candidates.add(joinWindowsPath(programFiles, "Volta", name));
         }
         if (appData != null && !appData.isBlank()) {
-            candidates.add(new File(new File(appData, "npm"), name).getPath());
+            candidates.add(joinWindowsPath(appData, "npm", name));
         }
         return candidates;
     }
@@ -161,17 +161,17 @@ final class BinaryLocator {
         List<String> directories = new ArrayList<>();
         if (windows) {
             if (userHome != null && !userHome.isBlank()) {
-                directories.add(new File(userHome, ".local\\bin").getPath());
-                directories.add(new File(userHome, ".volta\\bin").getPath());
+                directories.add(joinWindowsPath(userHome, ".local\\bin"));
+                directories.add(joinWindowsPath(userHome, ".volta\\bin"));
             }
             String localAppData = envValue(env, "LOCALAPPDATA");
             if (localAppData != null && !localAppData.isBlank()) {
-                directories.add(new File(localAppData, "agy\\bin").getPath());
-                directories.add(new File(localAppData, "Volta\\bin").getPath());
+                directories.add(joinWindowsPath(localAppData, "agy\\bin"));
+                directories.add(joinWindowsPath(localAppData, "Volta\\bin"));
             }
             String appData = envValue(env, "APPDATA");
             if (appData != null && !appData.isBlank()) {
-                directories.add(new File(appData, "npm").getPath());
+                directories.add(joinWindowsPath(appData, "npm"));
             }
         } else {
             directories.add(userHome + "/.local/bin");
@@ -278,6 +278,14 @@ final class BinaryLocator {
             }
         }
         return result;
+    }
+
+    private static String joinWindowsPath(String first, String... rest) {
+        StringBuilder joined = new StringBuilder(StringUtils.stripEnd(first, "\\/"));
+        for (String part : rest) {
+            joined.append('\\').append(StringUtils.strip(part, "\\/"));
+        }
+        return joined.toString();
     }
 
     static String envValue(Map<String, String> env, String key) {

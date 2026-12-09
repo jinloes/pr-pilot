@@ -93,6 +93,9 @@ class GitWorktreeServiceTest {
         git(dir, "init", "-b", "main");
         git(dir, "config", "user.email", "test@test.com");
         git(dir, "config", "user.name", "Test");
+        // Disable background maintenance/gc so detached git processes do not race with tearDown.
+        git(dir, "config", "gc.auto", "0");
+        git(dir, "config", "maintenance.auto", "false");
         Files.writeString(new File(dir, "hello.txt").toPath(), "hello");
         git(dir, "add", ".");
         git(dir, "commit", "-m", "initial");

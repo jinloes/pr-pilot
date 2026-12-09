@@ -3,7 +3,6 @@ package com.jinloes.prpilot.review;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -74,16 +73,14 @@ class BinaryLocatorTest {
                                     "C:\\Users\\tester",
                                     true,
                                     Map.of("ProgramFiles", "C:\\Program Files")))
-                    .contains(new File("C:\\Program Files\\Volta", "claude").getPath());
+                    .contains("C:\\Program Files\\Volta\\claude");
             assertThat(
                             BinaryLocator.candidatePaths(
                                     "agy",
                                     "C:\\Users\\tester",
                                     true,
                                     Map.of("LOCALAPPDATA", "C:\\Users\\tester\\AppData\\Local")))
-                    .contains(
-                            new File("C:\\Users\\tester\\AppData\\Local\\agy\\bin", "agy")
-                                    .getPath());
+                    .contains("C:\\Users\\tester\\AppData\\Local\\agy\\bin\\agy");
         }
 
         @Test

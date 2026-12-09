@@ -1,5 +1,6 @@
 package com.jinloes.prpilot.benchmark;
 
+import static com.jinloes.prpilot.benchmark.LocalCheckoutTest.deleteTempTree;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -12,8 +13,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
-import org.apache.commons.io.file.PathUtils;
-import org.apache.commons.io.file.StandardDeleteOption;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -53,7 +52,7 @@ class ReviewBenchCheckoutTest {
 
     @AfterEach
     void tearDown() throws Exception {
-        PathUtils.deleteDirectory(root, StandardDeleteOption.OVERRIDE_READ_ONLY);
+        deleteTempTree(root);
     }
 
     private String url(Path repo) {
