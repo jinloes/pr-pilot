@@ -223,6 +223,8 @@ class ReviewPromptsTest {
 
             assertThat(ReviewInstructions.BUG_HUNT_CHECKLIST)
                     .contains(ReviewInstructions.SECURITY_CHECKLIST)
+                    .contains("  - Catastrophic regex backtracking:")
+                    .contains("overlapping alternation inside a repetition")
                     .contains("- Fail-open decisions:")
                     .contains("must deny on error")
                     .contains(
