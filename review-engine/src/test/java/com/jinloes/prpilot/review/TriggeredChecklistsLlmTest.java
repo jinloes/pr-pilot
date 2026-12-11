@@ -72,6 +72,7 @@ class TriggeredChecklistsLlmTest {
                     "src/review.prompt.md",
                     "agent.prompty",
                     "src/app/subprompt/billing.py",
+                    "src/app/agents/action/billing/access.py",
                     "src/app/agents/definitions/billing_definition.py"
                 })
         void triggersTheLlmChecklistForPromptFiles(String path) {
@@ -89,7 +90,9 @@ class TriggeredChecklistsLlmTest {
             assertThat(changed("prompts/review.txt"))
                     .contains("A changed prompt rule that contradicts another")
                     .contains("Check the empty,")
-                    .contains("unchanged ones too");
+                    .contains("unchanged ones too")
+                    .contains("without a catch-all for unrecognized or future values")
+                    .contains("route unknown values to the safe fallback");
         }
 
         @Test
@@ -106,6 +109,18 @@ class TriggeredChecklistsLlmTest {
                             "letting ungrounded factual claims without figures pass as"
                                     + " clarification prompts")
                     .doesNotContain("updated for a conditionally registered tool");
+        }
+
+        @Test
+        void asksToTraceToolObservationsWithSensitiveFieldsIntoSharedAgentLoggingPaths() {
+            assertThat(changed("prompts/review.txt"))
+                    .contains("returns personal or sensitive fields")
+                    .contains("verbose=True")
+                    .contains("on_tool_end")
+                    .contains("shared response redactors")
+                    .contains("multi-turn redactors")
+                    .contains("chat_history")
+                    .contains("redact/suppress at the shared boundary");
         }
     }
 

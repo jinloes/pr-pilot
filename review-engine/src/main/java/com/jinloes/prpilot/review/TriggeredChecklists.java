@@ -91,7 +91,8 @@ final class TriggeredChecklists {
 
     private static final Pattern PROMPT_PATH =
             Pattern.compile(
-                    "(?i)(?:^|/)(?:sub_?)?prompts?/|(?:^|/)agents?/(?:definitions?|instructions?)/"
+                    "(?i)(?:^|/)(?:sub_?)?prompts?/"
+                            + "|(?:^|/)agents?/(?:actions?|definitions?|instructions?)/"
                             + "|\\.prompty?$|\\.prompt\\.[a-z0-9]+$");
 
     private static final Pattern PROTO_PATH = Pattern.compile("(?i)\\.proto$");
