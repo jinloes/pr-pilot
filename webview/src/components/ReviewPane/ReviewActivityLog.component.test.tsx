@@ -14,6 +14,24 @@ function runningActivity() {
 }
 
 describe('ReviewActivityLog', () => {
+  it.each([
+    ['Hygiene pass failed; continuing without it', 'Hygiene'],
+    ['Rule search.foo failed; continuing', 'Review rules'],
+    ['Rule phase hit the 12-minute limit; skipped: cache', 'Review rules'],
+    ['Skipped 2 rules over the 25-rule limit: a, b', 'Review rules'],
+    ['Second reviewer (test) timed out; using primary findings', 'Second reviewer'],
+    ['Coverage follow-ups re-reviewed 1 file and 0 hunks and found 0 findings (1 call failed)', 'Coverage follow-ups'],
+    ['Final validation failed; inspect the draft manually', 'Final validation'],
+    ['Global reconciliation was unavailable; showing a clearly marked batch-only result.', 'Cross-file reconciliation'],
+  ])('flags incomplete work even when collapsed: %s', (message, pass) => {
+    const run = appendReviewActivity(runningActivity(), message, 3000)
+    render(<ReviewActivityLog activity={finishReviewActivity(run, 'completed', 'Review complete', 4000)} />)
+    expect(screen.getByRole('status')).toHaveTextContent(`Incomplete checks: ${pass}`)
+    fireEvent.click(screen.getByRole('button', { name: 'Show details for Review activity' }))
+    expect(screen.getByText(message.replace(/\.$/, ''))).toBeVisible()
+    expect(screen.queryByText('Review complete')).toBeNull()
+  })
+
   it('shows chronological safe activity while a review is running', () => {
     const onCancel = vi.fn()
     render(<ReviewActivityLog activity={runningActivity()} onCancel={onCancel} />)

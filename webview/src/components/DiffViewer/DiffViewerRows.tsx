@@ -20,16 +20,8 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { Button } from '@/components/ui/button'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import { AlertDialog } from '@/components/ui/alert-dialog'
+import { DeleteCommentContent } from './DeleteCommentContent'
 import { Badge } from '@/components/ui/badge'
 import {
   DropdownMenu,
@@ -49,7 +41,6 @@ import type { LineComment } from '@/bridge/types'
 import { cn } from '@/lib/utils'
 import { findingLabel } from './findingNavigation'
 import {
-  DELETE_COMMENT_DESCRIPTION,
   isDeletedDiffFile,
   isSafeRelativePath,
   isValidEditorLine,
@@ -599,21 +590,7 @@ function InlineCommentRow({
                   </DropdownMenu>
                 )}
                 <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-                  <AlertDialogContent>
-                    <AlertDialogHeader>
-                      <AlertDialogTitle>Delete this comment?</AlertDialogTitle>
-                      <AlertDialogDescription>{DELETE_COMMENT_DESCRIPTION}</AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                      <AlertDialogCancel>Cancel</AlertDialogCancel>
-                      <AlertDialogAction
-                        onClick={onDelete}
-                        className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                      >
-                        Delete
-                      </AlertDialogAction>
-                    </AlertDialogFooter>
-                  </AlertDialogContent>
+                  {onDelete && <DeleteCommentContent onDelete={onDelete} />}
                 </AlertDialog>
               </div>
             )}

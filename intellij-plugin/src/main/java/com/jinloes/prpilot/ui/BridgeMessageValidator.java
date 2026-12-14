@@ -72,6 +72,8 @@ final class BridgeMessageValidator {
             case "webviewLayoutChanged" -> boundedText(node.get("reason"), 4_096);
             case "askClaude" ->
                     validOperationId(node.get("operationId"))
+                            && (!node.has("independentVerification")
+                                    || node.get("independentVerification").isBoolean())
                             && boundedText(node.get("question"), MAX_TEXT)
                             && optionalText(node.get("context"), MAX_TEXT)
                             && validOptionalContextLocation(node.get("contextLocation"));

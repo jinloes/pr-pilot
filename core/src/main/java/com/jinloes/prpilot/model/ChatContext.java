@@ -41,6 +41,11 @@ public record ChatContext(
         return number > 0;
     }
 
+    public ChatContext withoutReview() {
+        return new ChatContext(
+                owner, repo, number, title, author, body, diff, null, null, List.of(), attachment);
+    }
+
     /** Returns this context with {@code attachment} in place of the current one. */
     public ChatContext withAttachment(Attachment attachment) {
         return new ChatContext(

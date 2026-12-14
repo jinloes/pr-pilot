@@ -517,7 +517,8 @@ export function useReviewController({
       location: commentLocation(comment),
       id,
       token,
-      contextSummary: ['draft comment', 'diff excerpt', 'PR worktree (read-only)'],
+      independentVerification: true,
+      contextSummary: ['fresh session', 'draft comment', 'PR context', 'diff excerpt', 'PR worktree (read-only)'],
     })
   }
 

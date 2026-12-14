@@ -123,6 +123,8 @@ test('requires bounded operation IDs for cancellable requests', () => {
 
 test('validates the optional askClaude context location', () => {
   const ask = { ...version, type: 'askClaude', operationId: 'chat-1', question: 'q', context: 'x' };
+  assert.equal(isValidBridgeRequest({ ...ask, independentVerification: true }), true);
+  assert.equal(isValidBridgeRequest({ ...ask, independentVerification: 'true' }), false);
   assert.equal(isValidBridgeRequest({ ...ask, contextLocation: { file: 'src/A.ts' } }), true);
   assert.equal(isValidBridgeRequest({
     ...ask, contextLocation: { file: 'src/A.ts', startLine: 3, endLine: 5, oldSide: true },

@@ -459,8 +459,11 @@ describe('useReviewController', () => {
     act(() => result.current.actions.verifyComment(review.lineComments[0]))
 
     expect(result.current.model.pendingChatMessage?.displayText).toBe('Verify comment on src/value.ts:1')
+    expect(result.current.model.pendingChatMessage?.independentVerification).toBe(true)
     expect(result.current.model.pendingChatMessage?.contextSummary).toEqual([
+      'fresh session',
       'draft comment',
+      'PR context',
       'diff excerpt',
       'PR worktree (read-only)',
     ])

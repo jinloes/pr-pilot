@@ -42,10 +42,20 @@ class ReviewPipelineRecallTest {
                                     comment("src/A.java", 1, "low", "Unconfirmed candidate.")));
             provider.completionFailure = new IOException("validator unavailable");
 
+            List<String> statuses = new ArrayList<>();
             ReviewResult result =
                     pipeline(provider)
-                            .review(request(oneRiskyHunk()), false, true, false, s -> {}, null);
+                            .review(
+                                    request(oneRiskyHunk()),
+                                    false,
+                                    true,
+                                    false,
+                                    statuses::add,
+                                    null);
 
+            assertThat(statuses)
+                    .contains("Final validation failed; inspect the draft manually")
+                    .noneMatch(status -> status.startsWith("Validation kept"));
             assertThat(result.getLineComments())
                     .extracting(LineComment::getBody)
                     .containsExactly("Confirmed finding.");

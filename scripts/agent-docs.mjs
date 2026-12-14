@@ -1,4 +1,4 @@
-// Consistency checks for the agent-facing docs: every AGENTS.md, ARCHITECTURE.md, CODEMAP.md, and
+// Consistency checks for every AGENTS.md, PRODUCT.md, ARCHITECTURE.md, CODEMAP.md, and
 // the docs/architecture and docs/codemap topic files they index. scripts/verify.mjs runs these
 // in-process whenever one of those files changes.
 import fs from 'node:fs'
@@ -22,6 +22,10 @@ export const AGENT_DOC_CORPUS_WARN_BYTES = 325_000
 // Each topic directory must be reachable from its root doc.
 const TOPIC_ROOTS = { 'docs/architecture': 'ARCHITECTURE.md', 'docs/codemap': 'CODEMAP.md' }
 const DECISION_INDEX_HEADING = 'Key design decisions'
+const PRODUCT_SECTIONS = [
+  'Product vision', 'Target users', 'Product principles', 'Core user journeys',
+  'Feature inventory', 'Roadmap', 'Non-goals', 'Success metrics', 'Product decisions',
+]
 const SKIP_DIRS = new Set(['node_modules', 'build', 'dist', 'out', 'coverage'])
 const MAX_DOC_DEPTH = 3
 const LINK = /\]\(\s*<?([^)\s>]+)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g
@@ -41,6 +45,7 @@ export function isAgentDoc(file) {
   const normalized = normalize(file)
   return (
     normalized === 'AGENTS.md' ||
+    normalized === 'PRODUCT.md' ||
     normalized.endsWith('/AGENTS.md') ||
     Object.values(TOPIC_ROOTS).includes(normalized) ||
     topicDirOf(normalized) !== undefined
@@ -155,6 +160,17 @@ function sectionLinks(doc, headingText) {
   if (!start) return []
   const end = doc.headings.find((heading) => heading.level <= 2 && heading.line > start.line)
   return doc.links.filter((link) => link.line > start.line && (!end || link.line < end.line))
+}
+
+function checkProduct(doc, errors) {
+  if (!doc) {
+    errors.push('PRODUCT.md: required product guide is missing')
+    return
+  }
+  for (const title of PRODUCT_SECTIONS) {
+    const matches = doc.headings.filter(h => h.level === 2 && h.text === title)
+    if (matches.length !== 1) errors.push(`PRODUCT.md: expected exactly one "## ${title}" section`)
+  }
 }
 
 function checkDecisionIndex(docs, errors) {
@@ -273,6 +289,7 @@ export function checkAgentDocs(repoRoot) {
       `Agent docs total ${totalBytes} LF bytes; approaching the ${AGENT_DOC_CORPUS_MAX_BYTES}-byte corpus cap.`,
     )
   }
+  checkProduct(docs.get('PRODUCT.md'), errors)
   checkDecisionIndex(docs, errors)
   checkTopicFilesLinked(docs, errors)
   return { errors, warnings }

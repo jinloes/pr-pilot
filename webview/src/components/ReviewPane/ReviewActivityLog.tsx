@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import {
+  AlertTriangle,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -10,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import {
   formatActivityDuration,
   formatReviewActivityLabel,
+  limitedPass,
   type ReviewActivity,
   type ReviewActivityOutcome,
 } from './reviewActivity'
@@ -55,7 +57,9 @@ export function ReviewActivityLog({ activity, onCancel }: ReviewActivityLogProps
     0,
     (activity.endedAtMs ?? nowMs) - (activity.startedAtMs ?? nowMs),
   )
-  const summary = activitySummary(activity.outcome, elapsedMs)
+  const limits = [...new Set(activity.entries.map(entry => limitedPass(entry.message)).filter(Boolean))]
+  const partial = activity.outcome === 'completed' && limits.length > 0
+  const summary = partial ? `Partial review in ${formatActivityDuration(elapsedMs)}` : activitySummary(activity.outcome, elapsedMs)
   const running = activity.outcome === 'running'
   const currentEntry = activity.entries[activity.entries.length - 1]
   const visibleEntries = running ? activity.entries.slice(0, -1) : activity.entries
@@ -125,6 +129,11 @@ export function ReviewActivityLog({ activity, onCancel }: ReviewActivityLogProps
         </div>
       )}
 
+      {partial && (
+        <p role="status" className="border-t border-border px-3 py-2 text-xs text-status-suggestion">
+          Incomplete checks: {limits.join(', ')}. Inspect the affected areas manually or regenerate before submitting.
+        </p>
+      )}
       {expanded && (
         <div id={contentId} className="border-t border-border px-3 py-2">
           {visibleEntries.length > 0 ? (
@@ -140,11 +149,13 @@ export function ReviewActivityLog({ activity, onCancel }: ReviewActivityLogProps
               <ol className="space-y-2">
                 {visibleEntries.map((entry, index) => {
                   const isLast = !running && index === visibleEntries.length - 1
+                  const warning = limitedPass(entry.message) || (partial && isLast)
                   return (
                     <li key={`${entry.startedAtMs}-${index}`} className="flex items-start gap-2 text-xs">
-                      <ActivityIcon outcome={isLast ? activity.outcome : 'completed'} />
+                      {warning ? <AlertTriangle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-status-suggestion" />
+                        : <ActivityIcon outcome={isLast ? activity.outcome : 'completed'} />}
                       <span className="min-w-0 flex-1 break-words">
-                        {formatReviewActivityLabel(entry.message)}
+                        {partial && isLast ? 'Review returned with incomplete checks' : formatReviewActivityLabel(entry.message)}
                       </span>
                       <time className="shrink-0 tabular-nums text-muted-foreground">
                         +{formatActivityDuration(

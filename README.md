@@ -7,6 +7,8 @@ PR Pilot is a dual-host code review assistant for GitHub pull requests:
 
 It helps you discover PRs, generate AI-assisted reviews (Claude, Copilot, or Antigravity), edit comments, and submit review drafts.
 
+See [PRODUCT.md](PRODUCT.md) for supported workflows, host differences, limitations and roadmap.
+
 > **Beta availability:** PR Pilot is prerelease software distributed through
 > [GitHub Releases](https://github.com/jinloes/pr-pilot/releases), not an IDE marketplace. Install
 > only a release marked **Pre-release**. Each published beta includes an IntelliJ plugin ZIP and a
@@ -117,6 +119,14 @@ replace one (or turn it off with `enabled: false`).
    save the pending draft. PR Pilot also autosaves later edits to an existing draft.
 5. Choose **Approve**, **Comment**, or **Request Changes**, review the confirmation, and submit the
    GitHub review.
+
+**Verify** checks one comment in a fresh session with your configured provider. It includes
+PR context and the selected finding, but not earlier chat turns or the rest of the review.
+Expand **Review activity** for details if a check failed or was skipped. A partial review
+with no findings does not mean the omitted checks passed.
+
+When deleting a comment, you can optionally give a reason. PR Pilot stores only local counts
+by reason in the webview, not comment text or PR identifiers.
 
 AI output can be incomplete or wrong. Review every comment and the underlying diff before
 submitting.

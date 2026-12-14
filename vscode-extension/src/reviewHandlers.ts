@@ -599,7 +599,8 @@ async function handleAskClaude(state: ViewState, msg: Record<string, unknown>): 
     const selectionRevision = state.selectionRevision;
     const chatRevision = ++state.chatRevision;
     const history = key ? [...(state.chatHistory.get(key) ?? [])] : [];
-    const context = buildChatContext(state, chatAttachment(msg));
+    const independent = msg.independentVerification === true;
+    const context = buildChatContext(state, chatAttachment(msg), independent);
     const c = deps.config();
     const selectedProvider: Provider = normalizeProvider(c.get<string>('reviewProvider', 'claude'));
     const model = selectedProvider === 'antigravity'
@@ -654,7 +655,7 @@ async function handleAskClaude(state: ViewState, msg: Record<string, unknown>): 
                 configDir,
                 hostCodeIntelligence,
                 context,
-                history,
+                history: independent ? [] : history,
                 userMessage: question,
                 },
                 (chunk) => {
@@ -701,10 +702,10 @@ function isCancellationError(err: unknown): boolean {
 }
 
 /** The pull request, diff, and generated review a chat question is asked about. */
-export function buildChatContext(state: ViewState, attachment?: SidecarChatAttachment): SidecarChatContext | undefined {
+export function buildChatContext(state: ViewState, attachment?: SidecarChatAttachment, independent = false): SidecarChatContext | undefined {
     const pr = state.activePR;
     if (!pr) return undefined;
-    const review = state.activeReviewResult;
+    const review = independent ? undefined : state.activeReviewResult;
     return {
         owner: pr.owner,
         repo: pr.repo,
