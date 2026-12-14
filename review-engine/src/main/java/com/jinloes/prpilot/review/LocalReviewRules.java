@@ -63,7 +63,8 @@ final class LocalReviewRules {
                     "unbounded-fanout.yaml",
                     "state-published-before-yield.yaml",
                     "typed-identifier.yaml",
-                    "flag-off-companion-leak.yaml");
+                    "flag-off-companion-leak.yaml",
+                    "eager-dependency-load-breaks-fail-soft.yaml");
 
     static final String BUILT_IN_SOURCE_PREFIX = "built-in/";
 

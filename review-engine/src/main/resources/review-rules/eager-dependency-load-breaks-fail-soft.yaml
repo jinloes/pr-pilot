@@ -1,0 +1,38 @@
+name: eager-dependency-load-breaks-fail-soft
+description: >-
+  Flags changes that register a new secondary or optional dependency (skill, tool, plugin, schema,
+  or client) on an existing action, handler, or builder when the loader constructs it eagerly and
+  lets initialization or registry exceptions abort the enclosing entry point before an existing
+  fail-soft fallback can run.
+trigger: >-
+  The PR adds or registers a new skill, tool, plugin, schema, adapter, or remote client dependency
+  in a declarative config, action/handler definition, or factory/toolkit builder, especially when
+  the enclosing flow handles primary or sibling lookups fail-soft.
+prompt: |
+  Find eager, fail-fast dependency registrations that abort an entry point whose primary path
+  degrades fail-soft.
+
+  1. In <pr_diff>, identify every newly added or changed dependency registration: a skill, tool,
+     plugin, schema, adapter, or remote client added to a declarative list (such as
+     skills/tools/plugins involved), action or route definition, or builder/factory wiring.
+  2. Trace how the runtime loads that registration by reading the factory, toolkit builder, or
+     bootstrap path in the working directory that consumes the field or registry:
+     a. Does loading or schema/registry resolution run eagerly during agent, handler, or request
+        construction, before the primary capability is even needed?
+     b. Do registry, network, schema, or cold-cache load exceptions escape that loader and abort
+        construction of the enclosing agent, toolkit, or handler?
+  3. Inspect the primary capability or sibling tools in the same flow to check whether they
+     deliberately degrade registry or remote failures fail-soft (for example, returning an
+     unavailable/error status or falling back to a handoff instead of crashing).
+  4. Report a finding only when all three hold: (a) the added dependency is loaded eagerly on a
+     broader path (such as when only the primary feature or action is enabled), (b) a load failure
+     aborts construction with an unhandled exception, and (c) that abort bypasses an existing
+     fail-soft fallback or breaks ordinary requests that do not even need the new dependency.
+
+  Anchor the finding on the changed registration line that introduces the eager dependency. Use
+  type "issue", category "correctness", severity "major" when a cold-cache or registry load
+  failure aborts user-facing sessions or requests whose primary path degrades fail-soft; otherwise
+  "minor". In the body, trace the loader call chain, explain how it bypasses the existing
+  fail-soft path, and suggest giving the secondary dependency a fail-soft loading boundary plus a
+  construction-level regression test where loading it raises. In "rationale", cite the loader
+  path, the escaping exception site, and the sibling fail-soft path you read.

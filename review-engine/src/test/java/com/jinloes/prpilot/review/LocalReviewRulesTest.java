@@ -228,7 +228,8 @@ class LocalReviewRulesTest {
                             "unbounded-fanout",
                             "state-published-before-yield",
                             "typed-identifier",
-                            "flag-off-companion-leak");
+                            "flag-off-companion-leak",
+                            "eager-dependency-load-breaks-fail-soft");
             assertThat(builtIn).allSatisfy(rule -> assertThat(rule.structured()).isTrue());
             assertThat(builtIn)
                     .extracting(Rule::source)
@@ -240,7 +241,8 @@ class LocalReviewRulesTest {
                             "built-in/unbounded-fanout.yaml",
                             "built-in/state-published-before-yield.yaml",
                             "built-in/typed-identifier.yaml",
-                            "built-in/flag-off-companion-leak.yaml");
+                            "built-in/flag-off-companion-leak.yaml",
+                            "built-in/eager-dependency-load-breaks-fail-soft.yaml");
         }
 
         @Test
@@ -294,6 +296,27 @@ class LocalReviewRulesTest {
         }
 
         @Test
+        void eagerDependencyLoadBreaksFailSoftRuleTracesLoaderAndSiblingFallback() {
+            Rule rule =
+                    LocalReviewRules.builtIn().stream()
+                            .filter(
+                                    candidate ->
+                                            candidate
+                                                    .name()
+                                                    .equals(
+                                                            "eager-dependency-load-breaks-fail-soft"))
+                            .findFirst()
+                            .orElseThrow();
+
+            assertThat(rule.trigger()).contains("declarative config").contains("fail-soft");
+            assertThat(rule.prompt())
+                    .contains("factory, toolkit builder, or")
+                    .contains("abort")
+                    .contains("fail-soft loading boundary")
+                    .contains("construction-level regression test");
+        }
+
+        @Test
         void listsEveryBundledResourceFile() throws IOException {
             Path directory = Path.of("src/main/resources/review-rules");
             try (Stream<Path> files = Files.list(directory)) {
@@ -320,6 +343,7 @@ class LocalReviewRulesTest {
                             "state-published-before-yield",
                             "typed-identifier",
                             "flag-off-companion-leak",
+                            "eager-dependency-load-breaks-fail-soft",
                             "team");
         }
 
@@ -335,7 +359,8 @@ class LocalReviewRulesTest {
                             "unbounded-fanout",
                             "state-published-before-yield",
                             "typed-identifier",
-                            "flag-off-companion-leak");
+                            "flag-off-companion-leak",
+                            "eager-dependency-load-breaks-fail-soft");
         }
 
         @Test
@@ -364,9 +389,10 @@ class LocalReviewRulesTest {
                             "state-published-before-yield",
                             "typed-identifier",
                             "flag-off-companion-leak",
+                            "eager-dependency-load-breaks-fail-soft",
                             "helper-reuse");
-            assertThat(loaded.get(7).source()).isEqualTo("mine.yaml");
-            assertThat(loaded.get(7).trigger()).isEqualTo("my trigger");
+            assertThat(loaded.get(8).source()).isEqualTo("mine.yaml");
+            assertThat(loaded.get(8).trigger()).isEqualTo("my trigger");
         }
 
         @Test
@@ -382,7 +408,8 @@ class LocalReviewRulesTest {
                             "unbounded-fanout",
                             "state-published-before-yield",
                             "typed-identifier",
-                            "flag-off-companion-leak");
+                            "flag-off-companion-leak",
+                            "eager-dependency-load-breaks-fail-soft");
         }
 
         @Test
@@ -400,6 +427,7 @@ class LocalReviewRulesTest {
                             "state-published-before-yield",
                             "typed-identifier",
                             "flag-off-companion-leak",
+                            "eager-dependency-load-breaks-fail-soft",
                             "helper-reuse.md");
         }
     }
