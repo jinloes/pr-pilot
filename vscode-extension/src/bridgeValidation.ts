@@ -142,6 +142,7 @@ export function isValidBridgeRequest(msg: AnyMessage | null | undefined): msg is
       return isBoundedString(msg.reason, 4_096);
     case 'askClaude':
       return isOperationId(msg.operationId)
+        && (msg.independentVerification === undefined || typeof msg.independentVerification === 'boolean')
         && isBoundedString(msg.question)
         && (msg.context === undefined || isBoundedString(msg.context))
         && isValidOptionalContextLocation(msg.contextLocation);

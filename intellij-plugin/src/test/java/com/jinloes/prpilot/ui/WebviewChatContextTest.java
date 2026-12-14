@@ -27,6 +27,17 @@ class WebviewChatContextTest {
 
     @Nested
     class ValidatorContextLocation {
+        @Test
+        void verificationRequiresBooleanFlagWhenPresent() {
+            assertThat(
+                            BridgeMessageValidator.isValid(
+                                    askClaude().put("independentVerification", true)))
+                    .isTrue();
+            assertThat(
+                            BridgeMessageValidator.isValid(
+                                    askClaude().put("independentVerification", "true")))
+                    .isFalse();
+        }
 
         @Test
         void acceptsAMessageWithoutALocation() {

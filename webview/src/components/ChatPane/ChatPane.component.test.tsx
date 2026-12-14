@@ -108,6 +108,7 @@ describe('ChatPane', () => {
         pendingMessage={{
           q: rawPrompt,
           displayText: 'Verify comment on src/A.ts:7',
+          independentVerification: true,
           ctx: '<draft_comment>x</draft_comment>',
           id: 789,
         }}
@@ -120,6 +121,7 @@ describe('ChatPane', () => {
     expect(JSON.parse(cefQuery.mock.calls[0][0].request)).toMatchObject({
       type: 'askClaude',
       question: rawPrompt,
+      independentVerification: true,
     })
   })
 

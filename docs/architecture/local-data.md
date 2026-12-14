@@ -3,6 +3,10 @@
 Inventory and design constraints for files PR Pilot reads and writes under `~/.pr-pilot`
 (referenced from [ARCHITECTURE.md](../../ARCHITECTURE.md#local-data-files)).
 
+Outside these files, the webview stores optional deletion feedback in localStorage under
+`pr-pilot.dismissals.<reason>` as counts across comments, not per-PR or per-rule outcomes.
+Cancelling or leaving the reason blank writes nothing. Storage failure never blocks deletion.
+
 ## Files
 
 | Path | Owner / Scope | Purpose |

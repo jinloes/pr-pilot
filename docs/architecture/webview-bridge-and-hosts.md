@@ -39,6 +39,9 @@ Chat is available after PR selection, before and after review generation. Hosts 
 `ChatContext` (core): PR title, author, and description, the bounded 250 KB review diff, and the
 generated review's verdict, summary, and line comments. Neither host builds prompt text; the engine
 (`ReviewChatPrompts`) owns every budget so chat answers do not diverge by host.
+For `askClaude` with `independentVerification: true`, both hosts omit generated review
+fields and pass empty history. The selected comment travels in the attachment. The exchange
+is appended to ordinary chat afterwards without erasing earlier turns.
 
 The engine lists every changed file with its line counts and whether its diff is shown, truncated,
 or left out (including files the fetched diff omitted), then fills a 60,000-character diff budget

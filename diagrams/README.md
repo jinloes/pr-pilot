@@ -7,7 +7,7 @@ Mermaid diagrams for the current system:
 - [PR discovery and review-freshness sequence](pr-discovery-sequence.md) - REST discovery,
   authenticated-user GraphQL enrichment, degraded availability, and notification activation.
 - [PR review generation sequence](review-generation-sequence.md) - PR selection and context loading
-  through direct or chunked generation, optional supervision, validation, and result delivery.
+  through generation, optional supervision, validation, partial results and finding verification.
 
 The diagrams describe stable behavior documented in [`ARCHITECTURE.md`](../ARCHITECTURE.md).
 Update them when those boundaries, PR discovery, or the review-generation path change.

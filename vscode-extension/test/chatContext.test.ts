@@ -43,6 +43,22 @@ test('buildChatContext carries PR metadata, diff, review, and attachment', () =>
     });
 });
 
+test('verification retains PR evidence and the selected attachment but omits prior conclusions', () => {
+    const context = buildChatContext(state({
+        activePR: { number: 7, owner: 'acme', repo: 'widgets', title: 'Add cache', body: 'Body', author: 'octo' },
+        activeDiff: 'diff',
+        activeReviewResult: {
+            summary: 'Prior verdict', verdict: 'COMMENT',
+            lineComments: [{ file: 'A', line: 1, type: 'issue', body: 'Other comment' }],
+        },
+    }), { text: 'Selected' }, true);
+    assert.equal(context?.attachment?.text, 'Selected');
+    assert.equal(context?.diff, 'diff');
+    assert.equal(context?.reviewSummary, undefined);
+    assert.equal(context?.reviewVerdict, undefined);
+    assert.deepEqual(context?.reviewComments, []);
+});
+
 test('buildChatContext omits an empty diff and a missing review', () => {
     const context = buildChatContext(state({
         activePR: { number: 7, owner: 'acme', repo: 'widgets', title: 't', body: '' },
@@ -79,4 +95,3 @@ test('buildChatContext preserves author when ActivePR carries author from select
     });
     assert.equal(buildChatContext(selected)?.author, 'octocat');
 });
-

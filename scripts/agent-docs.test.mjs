@@ -21,6 +21,11 @@ import {
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 const VALID_DOCS = {
+  'PRODUCT.md': [
+    '# Product', '## Product vision', '## Target users', '## Product principles',
+    '## Core user journeys', '## Feature inventory', '## Roadmap', '## Non-goals',
+    '## Success metrics', '## Product decisions',
+  ].join('\n'),
   'AGENTS.md': '# Guide\n\nSee `CODEMAP.md`.\n',
   'ARCHITECTURE.md': [
     '# Architecture',
@@ -66,6 +71,15 @@ function withDocs(overrides, run) {
 }
 
 const errorsFor = (overrides) => withDocs(overrides, (root) => checkAgentDocs(root).errors)
+
+test('requires the root product guide and unique sections outside code fences', () => {
+  assert.deepEqual(errorsFor({ 'PRODUCT.md': null }), ['PRODUCT.md: required product guide is missing'])
+  const guide = VALID_DOCS['PRODUCT.md'].replace('## Roadmap', '```\n## Roadmap\n```')
+  assert.deepEqual(errorsFor({ 'PRODUCT.md': `${guide}\n## Non-goals` }), [
+    'PRODUCT.md: expected exactly one "## Roadmap" section',
+    'PRODUCT.md: expected exactly one "## Non-goals" section',
+  ])
+})
 
 test('githubSlug matches GitHub heading anchors', () => {
   assert.equal(githubSlug('Notification parity'), 'notification-parity')

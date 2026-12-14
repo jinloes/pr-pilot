@@ -1,19 +1,13 @@
 # PR Pilot Agent Guide
 
-Operational guide for coding agents working in this repository.
+## Sources of truth
 
-## Source of truth split
-
-- `AGENTS.md` (this file): workflow, testing, coding conventions, and cross-host sync obligations.
-  Loaded on every turn — keep under 10,000 LF bytes (`scripts/agent-docs.mjs` enforces this).
-- `ARCHITECTURE.md`: system boundaries, local data files, and an index of design constraints in
-  `docs/architecture/*.md` (settings live in `docs/architecture/settings.md`).
-- `CODEMAP.md`: task entry points and cross-module paths, plus per-module maps in
-  `docs/codemap/*.md`.
-- Treat `AGENTS.md` files as the only agent instruction files in this repo (`intellij-plugin/`,
-  `webview/`, and `vscode-extension/` add directory rules — read the nested file before editing
-  there). Read `ARCHITECTURE.md` or `CODEMAP.md` only when needed, then open just the relevant
-  `docs/architecture/*.md` or `docs/codemap/*.md` topic file.
+- [PRODUCT.md](PRODUCT.md): users, workflows and direction. During product and PR reviews,
+  verify its claims against both hosts.
+- Only `AGENTS.md` files give agent instructions. Read nested guides before editing
+  `intellij-plugin/`, `webview/` or `vscode-extension/`.
+- As needed, consult `ARCHITECTURE.md` for boundaries, local data and constraints or
+  `CODEMAP.md` for entry points and module paths. Open only relevant linked topics.
 
 ## Context-window efficiency (264k budget)
 
@@ -40,6 +34,9 @@ Keep the working set comfortably inside a **264k-token context window**:
 ## Maintenance rule
 
 Update docs with each coding task:
+
+- Update `PRODUCT.md` alongside changes to user-facing behavior, limits, host support,
+  maturity or priorities. Keep proposals separate from implemented features.
 
 - Update `CODEMAP.md` or `docs/codemap/*.md` when documented files or entry points change.
 - Record non-obvious constraints as a `###` section in `docs/architecture/*.md`, indexed under
@@ -153,4 +150,3 @@ employer or internal system (products, services, repos, bot logins, hostnames, U
 URNs, build tools, or guide paths). Use neutral placeholders (`acme/widgets`, `urn:example:…`,
 `.review/ai-agent/*.md`, `svc-review-bot`), express real-PR review gaps as generic defect patterns,
 keep repo-specific rules in `reviewGuidanceGlobs`, and scan changes before finishing.
-

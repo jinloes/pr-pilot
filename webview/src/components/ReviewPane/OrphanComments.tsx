@@ -3,18 +3,11 @@ import { AlertTriangle, Check, FileCode2, X } from 'lucide-react'
 import type { LineComment } from '../../bridge/types'
 import {
   AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { DELETE_COMMENT_DESCRIPTION } from '../DiffViewer/DiffViewer'
+import { DeleteCommentContent } from '../DiffViewer/DeleteCommentContent'
 import { isSafeRelativePath, isValidEditorLine } from '../DiffViewer/diffHelpers'
 
 const ORPHAN_BADGE: Record<LineComment['type'], string> = {
@@ -204,21 +197,7 @@ function OrphanRow({
                     Delete
                   </Button>
                 </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>Delete this comment?</AlertDialogTitle>
-                    <AlertDialogDescription>{DELETE_COMMENT_DESCRIPTION}</AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>Cancel</AlertDialogCancel>
-                    <AlertDialogAction
-                      onClick={onDelete}
-                      className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                    >
-                      Delete
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
+                <DeleteCommentContent onDelete={onDelete} />
               </AlertDialog>
             )}
           </div>

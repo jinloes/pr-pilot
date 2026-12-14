@@ -49,6 +49,30 @@ class ChatContextTest {
     }
 
     @Nested
+    class WithoutReview {
+        @Test
+        void preservesEvidenceButNotConclusions() {
+            var original =
+                    new ChatContext(
+                            "acme",
+                            "widgets",
+                            1,
+                            "t",
+                            "a",
+                            "b",
+                            "d",
+                            "COMMENT",
+                            "summary",
+                            List.of(new ChatContext.ReviewComment("A", 1, "note", null, "x")),
+                            null);
+            var stripped = original.withoutReview();
+            assertThat(stripped).isEqualTo(context(1, List.of()));
+            assertThat(stripped.withoutReview()).isEqualTo(stripped);
+            assertThat(original.reviewComments()).hasSize(1);
+        }
+    }
+
+    @Nested
     class WithAttachment {
 
         @Test

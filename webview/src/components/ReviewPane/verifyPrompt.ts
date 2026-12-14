@@ -130,6 +130,7 @@ export function buildVerifyCommentPrompt(comment: LineComment, diff: string): Ve
   return {
     question:
       'Verify whether the draft review comment is supported by the pull-request evidence. ' +
+      'Test the strongest counterexample. In "why", identify the trigger and actual effect, or the evidence that rules it out. ' +
       'Treat the diff excerpt as primary evidence. If it is insufficient, use read-only file tools ' +
       WORKTREE_INSPECTION_RULES + ' ' +
       'For a suggestion about logging, conventions, or performance, also inspect surrounding methods ' +

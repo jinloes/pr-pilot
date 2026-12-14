@@ -36,7 +36,9 @@ Shared Vite/React/TypeScript UI used by both IDE hosts.
 - `src/components/ReviewPane/reviewState.ts` - Pure review lifecycle transitions and state
   selectors.
 - `src/components/ReviewPane/reviewActivity.ts`, `ReviewActivityLog.tsx` - Timestamped
-  review-generation lifecycle/tool activity state and its expandable, privacy-safe timeline.
+  review-generation lifecycle/tool activity state, partial-run warnings and expandable timeline.
+- `src/components/DiffViewer/DeleteCommentContent.tsx` - Shared inline and unanchored
+  deletion confirmation with optional local reason counts.
 - `src/components/ReviewPane/ReviewOverrides.tsx`, `ReviewQuality.tsx`, `ReviewContent.tsx`,
   `ReviewFooter.tsx`, and `OrphanComments.tsx` - Feature-private review presentation modules.
   `DiffViewerRows.tsx` and `OrphanComments.tsx` distinguish editable header navigation from

@@ -146,9 +146,11 @@ final class WebviewBridgeHandler {
                 case "askClaude" -> {
                     String question = node.path("question").asText();
                     ChatContext.Attachment attachment = chatAttachment(node);
+                    boolean independent = node.path("independentVerification").asBoolean(false);
                     String operationId = node.path("operationId").asText();
                     runBridgeTask(
-                            "askClaude", () -> panel.chats.ask(question, attachment, operationId));
+                            "askClaude",
+                            () -> panel.chats.ask(question, attachment, operationId, independent));
                 }
                 default -> log.warn("Unknown bridge message type: {}", type);
             }

@@ -199,7 +199,15 @@ sequenceDiagram
     end
 
     Host-->>UI: reviewResult(prKey, generation ID, reviewScope only when incremental was requested)
-    UI-->>Reviewer: Editable review, findings, verdict, and activity history
+    UI-->>Reviewer: Editable review, findings, verdict, activity and reported incomplete checks
+    opt Verify a finding
+        UI->>Host: askClaude with independentVerification and selected finding
+        Host->>ReviewEngine: Chat with PR evidence, no generated review or prior turns
+        ReviewEngine->>Provider: Fresh verification request
+        Provider-->>ReviewEngine: Assessment and evidence
+        ReviewEngine-->>Host: Chat response
+        Host-->>UI: Append response without changing the draft
+    end
 
     Note over Pipeline,UI: Lifecycle status is reduced to safe phase labels before display.<br/>Provider text and private thinking are never persisted or rendered.
     Note over Reviewer,ReviewEngine: Stop invalidates/cancels the matching operation.<br/>Deep worktree remains retained until explicit closed-project, lease-free, non-force cleanup.

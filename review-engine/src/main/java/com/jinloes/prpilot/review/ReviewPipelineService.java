@@ -422,7 +422,10 @@ public final class ReviewPipelineService {
                                             draft, critiqueRaw, critiqued))
                             .forEach(onStatus);
                 }
-                onStatus.accept(validatedStatus(candidate.getLineComments().size(), draftCount));
+                onStatus.accept(
+                        critiqued == null
+                                ? "Final validation failed; inspect the draft manually"
+                                : validatedStatus(candidate.getLineComments().size(), draftCount));
             } else {
                 auxiliaryJoined = true;
             }

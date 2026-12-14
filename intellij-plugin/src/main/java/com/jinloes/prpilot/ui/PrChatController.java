@@ -75,7 +75,11 @@ final class PrChatController {
         return new ChatReset(chatService, chatProvider, chatOperationId);
     }
 
-    void ask(String question, ChatContext.Attachment attachment, String operationId) {
+    void ask(
+            String question,
+            ChatContext.Attachment attachment,
+            String operationId,
+            boolean independent) {
         if (StringUtils.isBlank(question)) {
             return;
         }
@@ -145,14 +149,13 @@ final class PrChatController {
             activeChatService = chatService;
         }
 
-        // Attached text rides along with the full PR context and history, so a question about a
-        // selection still knows which pull request, files, and earlier turns it belongs to.
-        ChatContext context = host.buildChatContext(pr).withAttachment(attachment);
+        ChatContext attached = host.buildChatContext(pr).withAttachment(attachment);
+        ChatContext context = independent ? attached.withoutReview() : attached;
         String recordedQuestion = ReviewChatPrompts.historyQuestion(context, question);
 
         chatService.chat(
                 context,
-                history,
+                independent ? List.of() : history,
                 question,
                 runtimeSettings,
                 chunk ->

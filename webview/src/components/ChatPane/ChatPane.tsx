@@ -34,6 +34,7 @@ interface Props {
   selectedContextLocation?: ChatContextLocation
   onContextUsed?: () => void
   pendingMessage?: {
+    independentVerification?: boolean
     q: string
     displayText?: string
     ctx: string
@@ -181,7 +182,11 @@ export function ChatPane({
     const operationId = newOperationId()
     stoppedTurnRef.current = false
     activeOperationIdRef.current = operationId
-    sendToHost({ type: 'askClaude', operationId, context: ctx, ...(ctx && location ? { contextLocation: location } : {}), question: q })
+    sendToHost({
+      type: 'askClaude', operationId, context: ctx, question: q,
+      ...(ctx && location ? { contextLocation: location } : {}),
+      ...(pendingMessage.independentVerification ? { independentVerification: true } : {}),
+    })
   }, [pendingMessage, busy, onPendingMessageSent, contextSummary])
 
   function handleApplyVerifyAction(result: VerifyResult, token: string) {

@@ -19,6 +19,7 @@ const names = (plan) => plan.checks.map((check) => check.name)
 const gradleTasks = (plan) => plan.checks.find((check) => check.gradle)?.gradle.slice(2) ?? []
 
 test('agent-doc changes run only the agent-docs check', () => {
+  assert.deepEqual(names(planChecks(['PRODUCT.md'])), ['agent docs'])
   const plan = planChecks(['AGENTS.md', 'docs/architecture/webview.md', 'core/README.md'])
   assert.deepEqual(names(plan), ['agent docs'])
   assert.deepEqual(plan.notes, [])
@@ -390,5 +391,4 @@ test('largeFileNotes flags touched source and test files exceeding LF byte budge
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
-
 

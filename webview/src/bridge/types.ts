@@ -348,6 +348,7 @@ export interface ChatContextLocation {
 
 export interface AskClaudeRequest {
   type: 'askClaude'
+  independentVerification?: boolean
   operationId: string
   /** Text attached to this question: a selection or a draft comment; empty when none. */
   context: string

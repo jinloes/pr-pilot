@@ -92,8 +92,21 @@ export function finishReviewActivity(
   }
 }
 
+// Match engine lifecycle messages, not arbitrary tool names containing "failed".
+export function limitedPass(message: string): string | undefined {
+  if (message.startsWith('Final validation failed;')) return 'Final validation'
+  if (message.startsWith('Global reconciliation was unavailable;')) return 'Cross-file reconciliation'
+  if (message.startsWith('Hygiene pass failed;')) return 'Hygiene'
+  if (message.startsWith('Second reviewer') && message.endsWith('; using primary findings')) return 'Second reviewer'
+  if (message.startsWith('Coverage follow-ups ') && message.endsWith(' failed)')) return 'Coverage follow-ups'
+  if (message.startsWith('Rule phase hit the ') || /^Skipped \d+ rules over the /.test(message)
+    || (message.startsWith('Rule ') && message.endsWith(' failed; continuing'))) return 'Review rules'
+  return undefined
+}
+
 export function formatReviewActivityLabel(message: string): string {
   const normalized = normalizeMessage(message).replace(/[.…]+$/u, '')
+  if (limitedPass(normalized)) return normalized
   for (const [pattern, label] of TOOL_LABELS) {
     if (pattern.test(normalized)) return label
   }

@@ -32,6 +32,7 @@ export interface ChatSelection {
 }
 
 export interface PendingChatMessage {
+  independentVerification?: boolean
   q: string
   displayText?: string
   ctx: string
