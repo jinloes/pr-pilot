@@ -1,0 +1,131 @@
+// Each pair shares the same contract. Placement variants are not independent defects.
+const examples = [
+  ['cache', 'py', 'Prices vary by currency. The cache is shared across calls.',
+    '    return cache.setdefault(item, prices[item, currency])',
+    '    return cache.setdefault((item, currency), prices[item, currency])',
+    'cache = {}\ndef price(item, currency, prices):', 'Two currencies for one item share a key, returning the first currency price.'],
+  ['lifetime', 'java', 'The caller reads the returned stream after open returns.',
+    '    try (InputStream in = Files.newInputStream(p)) { return in; }',
+    '    return Files.newInputStream(p);',
+    'import java.io.*; import java.nio.file.*;\nclass ReaderFactory {\n  InputStream open(Path p) throws IOException {',
+    'The try block closes the returned stream before the caller can read it.', '  }\n}'],
+  ['units', 'kt', 'The SDK requires milliseconds. Input seconds are between 1 and 3600.',
+    'fun delayMillis(seconds: Long): Long = seconds',
+    'fun delayMillis(seconds: Long): Long = seconds * 1000',
+    'package sample', 'One second becomes one millisecond because the conversion is missing.'],
+  ['calendar', 'java', 'Return tomorrow at the same local time for a noon appointment.',
+    '    return now.plusHours(24);',
+    '    return now.plusDays(1);',
+    'import java.time.*;\nclass CalendarSlot {\n  ZonedDateTime next(ZonedDateTime now) {',
+    'Adding 24 hours across a daylight saving transition moves the local appointment time.', '  }\n}'],
+  ['precision', 'ts', 'Return exact integer cents. Values may exceed Number.MAX_SAFE_INTEGER.',
+    '  return BigInt(Number(text));',
+    '  return BigInt(text);',
+    'function cents(text: string): bigint {', 'Converting 9007199254740993 through Number loses one cent.', '}'],
+  ['ordering', 'py', 'Labels are distinct strings. Equal priorities must choose the alphabetically first label.',
+    '    return max(set(labels), key=priority)',
+    '    return max(sorted(labels), key=priority)',
+    'def winner(labels, priority):', 'A set has no stable tie order so equal priorities can return the wrong label.'],
+  ['identity', 'kt', 'The account must remain discoverable in the set after its balance changes.',
+    '    accounts.add(account); account.balance++',
+    '    account.balance++; accounts.add(account)',
+    'package sample\ndata class Account(var balance: Int)\nfun register(account: Account): Boolean {\n    val accounts = hashSetOf<Account>()',
+    'Incrementing balance after insertion changes the data class hash and breaks set membership.', '    return accounts.contains(account)\n}'],
+  ['flags', 'ts', 'Offline mode always prevents sync, even when automatic sync is enabled.',
+    '  return auto || (!offline && manual);',
+    '  return !offline && (auto || manual);',
+    'function shouldSync(auto: boolean, offline: boolean, manual: boolean) {',
+    'Automatic sync bypasses offline mode when both flags are true.', '}'],
+  ['rollback', 'py', 'During rollback old readers require the total field; new readers require amount.',
+    '    return {"amount": total}',
+    '    return {"amount": total, "total": total}',
+    'def encode(total):', 'Removing total breaks the old reader on records written before rollback.'],
+  ['test-effect', 'ts', 'The regression must detect a resolved save that never updates the store.',
+    '  expect(await save(store, 42)).toBe(true);',
+    '  await save(store, 42); expect(store.get()).toBe(42);',
+    'test("save writes the value", async () => {\n  const store = new Store(0);',
+    'A save returning true without writing passes this test; assert the stored value.', '});'],
+]
+
+const empty = { verdict: 'APPROVE', summary: '', lineComments: [] }
+
+function change(file, prefix, before, after, suffix) {
+  const context = text => text ? text.split('\n').map(line => ` ${line}`) : []
+  const head = context(prefix)
+  const tail = context(suffix)
+  const count = head.length + tail.length + 1
+  return [`diff --git a/${file} b/${file}`, `--- a/${file}`, `+++ b/${file}`,
+    `@@ -1,${count} +1,${count} @@`, ...head, `-${before}`, `+${after}`, ...tail, ''].join('\n')
+}
+
+function example([name, ext, contract, bad, good, prefix, body, suffix], placement, broken) {
+  const file = name === 'test-effect' ? 'sample.test.ts' : `sample.${ext}`
+  const comment = ext === 'py' ? '#' : '//'
+  const context = `${comment} ${contract}\n${prefix}`
+  const line = context.split('\n').length + 1
+  const target = change(file, context, broken ? good : bad, broken ? bad : good, suffix)
+  const noise = Array.from({ length: placement.includes('large') ? 16 : 1 }, (_, i) =>
+    change(`labels${i}.ts`, '', `export const title = "Menu ${i}";`, `export const title = "Panel ${i}";`,
+      placement.includes('large') ? Array.from({ length: 64 }, (_, j) => `export const label${j} = "Label ${j}";`).join('\n') : ''))
+    .join('')
+  const diff = { isolated: target, first: target + noise, last: noise + target,
+    'large-first': target + noise, 'large-last': noise + target,
+    middle: noise + target + change('end.ts', '', 'export const size = 1;', 'export const size = 2;') }[placement]
+  const response = broken ? { ...empty, verdict: 'COMMENT', lineComments: [
+    { file, line, body, type: 'issue', category: name === 'test-effect' ? 'tests' : 'correctness',
+      confidence: 'high', severity: 'major', rationale: contract },
+  ] } : empty
+  return { id: `${name}-${placement}-${broken ? 'defect' : 'fixed'}`, title: 'Update application behavior',
+    description: '', diff, builtInRules: true, selfCritique: true, supervisorEnabled: true,
+    primaryResponse: response, critiqueResponse: response, hygieneResponse: empty,
+    ruleSelectionResponse: { triggered: [] }, ruleAgentResponses: {}, exactAnchors: true,
+    expectedKeptAnchors: broken ? [`${file}:${line}`] : [],
+    expectedDroppedAnchors: broken ? [] : [`${file}:${line}`] }
+}
+
+function combined(a, b) {
+  const comments = [...a.primaryResponse.lineComments, ...b.primaryResponse.lineComments]
+  const response = { ...a.primaryResponse, lineComments: comments }
+  return { ...a, id: `multi-${a.id}-${b.id}`, diff: a.diff + b.diff,
+    expectedKeptAnchors: [...a.expectedKeptAnchors, ...b.expectedKeptAnchors],
+    expectedDroppedAnchors: [...a.expectedDroppedAnchors, ...b.expectedDroppedAnchors],
+    primaryResponse: response, critiqueResponse: response }
+}
+
+function deletion(broken) {
+  const file = 'lookup.py'
+  const line = '    if row is None: return None'
+  const diff = [`diff --git a/${file} b/${file}`, `--- a/${file}`, `+++ b/${file}`,
+    broken ? '@@ -1,4 +1,3 @@' : '@@ -1,3 +1,4 @@', ' # A missing row must return None.',
+    ' def title(row):', ...(broken
+      ? [`-${line}`, '-    return row.title', '+    return (row.title)']
+      : ['-    return (row.title)', `+${line}`, '+    return row.title']), ''].join('\n')
+  const response = broken ? { ...empty, verdict: 'COMMENT', lineComments: [{ file, line: 3,
+    type: 'issue', category: 'correctness', severity: 'major', confidence: 'high',
+    body: 'Deleting the None guard raises AttributeError for a missing row.', rationale: 'The deleted guard handled missing rows.' }] } : empty
+  return { id: `deleted-guard-${broken ? 'defect' : 'fixed'}`, title: 'Update row title handling',
+    description: '', diff, builtInRules: true, selfCritique: true, supervisorEnabled: true,
+    primaryResponse: response, critiqueResponse: response, hygieneResponse: empty,
+    ruleSelectionResponse: { triggered: [] }, ruleAgentResponses: {}, exactAnchors: true,
+    expectedKeptAnchors: broken ? [`${file}:3`] : [], expectedDroppedAnchors: broken ? [] : [`${file}:3`] }
+}
+
+export function suiteCases(suite, rules, rule) {
+  const paired = (rows, positions) => rows.flatMap(row => positions.flatMap(position =>
+    [true, false].map(broken => example(row, position, broken))))
+  // Keep two whole mechanisms out of development runs, not just a different placement.
+  const dev = examples.slice(0, -2)
+  const placements = ['isolated', 'first', 'last', 'large-first', 'middle', 'large-last']
+  switch (suite) {
+    case 'held-out': return paired(examples.slice(-2), placements)
+    case 'full': return [...rules, ...paired(dev, placements), deletion(true), deletion(false),
+      ...[true, false].map(broken => combined(example(dev[0], 'isolated', broken), example(dev[3], 'isolated', broken)))]
+    case 'quick': return [...rules.filter(c => /-(defect|fixed|safe)$/.test(c.id)), ...paired(dev.slice(0, 2), ['isolated'])]
+    case 'focused': {
+      const matches = rules.filter(c => Object.hasOwn(c.ruleAgentResponses, rule))
+      if (!matches.length) throw new Error('Focused suite requires --rule with a matched behavioral rule')
+      return matches
+    }
+    default: throw new Error(`Unknown suite: ${suite}`)
+  }
+}

@@ -64,7 +64,12 @@ final class LocalReviewRules {
                     "state-published-before-yield.yaml",
                     "typed-identifier.yaml",
                     "flag-off-companion-leak.yaml",
-                    "eager-dependency-load-breaks-fail-soft.yaml");
+                    "eager-dependency-load-breaks-fail-soft.yaml",
+                    "stale-async-completion.yaml",
+                    "partial-batch-success.yaml",
+                    "absent-vs-explicit-value.yaml",
+                    "cancellation-without-propagation.yaml",
+                    "changed-contract-unchanged-consumer.yaml");
 
     static final String BUILT_IN_SOURCE_PREFIX = "built-in/";
 

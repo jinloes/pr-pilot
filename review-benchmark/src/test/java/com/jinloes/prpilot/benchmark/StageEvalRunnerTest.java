@@ -3,8 +3,10 @@ package com.jinloes.prpilot.benchmark;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.jinloes.prpilot.model.LineComment;
 import com.jinloes.prpilot.model.ReviewProvider;
 import com.jinloes.prpilot.model.ReviewResult;
+import com.jinloes.prpilot.review.ReviewStageReplay;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
@@ -15,17 +17,99 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 class StageEvalRunnerTest {
+    @Test
+    void exactTrialsRejectWrongMeaningAndFileLevelMatchesAndCountDuplicates() throws Exception {
+        var references = PromptTrial.references(BehavioralRuleCases.cases().getFirst());
+        var reference = references.getFirst();
+        var wrong = new Finding("wrong", reference.path(), reference.line(), "Unrelated concern");
+        var file = new Finding("file", reference.path(), 0, reference.body());
+        assertThat(PromptTrial.matchExact(references, List.of(wrong, file), null).matches())
+                .isEmpty();
+        var duplicate =
+                new Finding("duplicate", reference.path(), reference.line(), reference.body());
+        var outcome = PromptTrial.matchExact(references, List.of(reference, duplicate), null);
+        assertThat(outcome.matches()).hasSize(1);
+        assertThat(outcome.extras()).containsExactly(duplicate);
+        assertThat(
+                        PromptTrial.matchExact(
+                                        references,
+                                        List.of(file),
+                                        pairs -> {
+                                            throw new AssertionError(
+                                                    "File-level candidate reached judge");
+                                        })
+                                .misses())
+                .hasSize(1);
+    }
 
     @Nested
     class BundledGoldenCorpus {
+        @Test
+        void countsUnexpectedLocationsRepeatedAnchorsAndValidationLosses() throws Exception {
+            var pair = BehavioralRuleCases.cases().subList(0, 2);
+            var summary =
+                    StageEvalRunner.evaluateSuite(
+                            "fake",
+                            pair,
+                            (example, request, stages, status) -> {
+                                status.accept(ReviewStageReplay.LIVE_CALL_STATUS);
+                                if (example.expectedKeptAnchors().isEmpty()) {
+                                    return new ReviewResult(
+                                            "",
+                                            "COMMENT",
+                                            List.of(
+                                                    new LineComment(
+                                                            "other.js", 1, "issue", "noise")));
+                                }
+                                status.accept(
+                                        "Validation dropped finding at operation.js:2 — draft");
+                                return new ReviewResult("", "APPROVE", List.of());
+                            });
+            assertThat(summary.passedCases()).isZero();
+            assertThat(summary.anchorPrecision()).isZero();
+            assertThat(summary.cleanCaseFalsePositiveRate()).isOne();
+            assertThat(summary.expectedAnchorsDroppedByValidation()).isOne();
+            assertThat(summary.liveCalls()).isEqualTo(2);
+            var repeated =
+                    StageEvalRunner.evaluateSuite(
+                            "fake",
+                            List.of(pair.getFirst()),
+                            (example, request, stages, status) -> {
+                                var finding =
+                                        new LineComment("operation.js", 2, "issue", "late write");
+                                finding.setRationale("rule: stale-async-completion");
+                                return new ReviewResult("", "COMMENT", List.of(finding, finding));
+                            });
+            assertThat(repeated.allPassed()).isFalse();
+            assertThat(repeated.repeatedAnchors()).isOne();
+            assertThat(repeated.anchorPrecision()).isEqualTo(0.5);
+        }
+
+        @Test
+        void failedPassCannotMasqueradeAsCleanControl() throws Exception {
+            var summary =
+                    StageEvalRunner.evaluateSuite(
+                            "fake",
+                            List.of(BehavioralRuleCases.cases().get(1)),
+                            (example, request, stages, status) -> {
+                                status.accept("Rule stale-async-completion failed; continuing");
+                                return new ReviewResult("", "APPROVE", List.of());
+                            });
+            assertThat(summary.allPassed()).isFalse();
+            assertThat(summary.anchorPrecision()).isNull();
+            assertThat(summary.cleanCaseFalsePositiveRate()).isNull();
+        }
 
         @Test
         void allCuratedStageCasesPassWithPerfectRecallAndFalsePositiveSuppression()
                 throws Exception {
             StageEvalRunner.SuiteSummary summary = StageEvalRunner.runDeterministicDefaultCorpus();
 
-            assertThat(summary.totalCases()).isEqualTo(11);
-            assertThat(summary.allPassed()).isTrue();
+            assertThat(summary.totalCases()).isEqualTo(41);
+            assertThat(summary.cases()).filteredOn(c -> !c.passed()).isEmpty();
+            assertThat(summary.anchorPrecision()).isEqualTo(1.0);
+            assertThat(summary.cleanCaseFalsePositiveRate()).isZero();
+            assertThat(summary.liveCalls()).isZero();
             assertThat(summary.truePositiveRecall()).isEqualTo(1.0);
             assertThat(summary.falsePositiveSuppressionRate()).isEqualTo(1.0);
         }
@@ -72,7 +156,7 @@ class StageEvalRunnerTest {
                     StageEvalRunner.evaluateSuite(
                             "deterministic",
                             single,
-                            (evalCase, request, stages) ->
+                            (evalCase, request, stages, status) ->
                                     new ReviewResult("dropped everything", "APPROVE", List.of()));
 
             assertThat(broken.allPassed()).isFalse();

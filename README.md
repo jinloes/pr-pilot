@@ -97,10 +97,15 @@ screen so you can switch providers.
 To apply your own review rules everywhere, set **Rules folder** to an absolute local folder of
 `.md`, `.yaml`, and `.yml` files (up to 50). A YAML rule with `name`, `description`, `trigger`, and
 `prompt` runs only when one quick check finds its trigger matches the pull request; any other file
-always runs. Each selected rule is applied by its own read-only agent (at most 25 per review), and
+always runs. Read-only agents apply selected rules (up to three structured rules per batch,
+25 rules per review), and
 its findings are labeled `(rule: <name>)`.
 
-PR Pilot also ships built-in rules, such as reusing an existing helper instead of duplicating it,
+Built-in rules check for stale async results, hidden partial batch failures, missing versus
+explicit update values, work that violates cancellation guarantees, and changed behavior
+that breaks existing callers. They require concrete failure paths, not just matching syntax.
+
+Other built-in checks include reusing an existing helper instead of duplicating it,
 using the repository's existing framework for filtering, sorting, or paging instead of adding a
 parallel one, not hiding a missing telemetry value behind a default, not joining values with a delimiter that
 can appear inside them, and not fanning out per-element work that can overrun a fixed budget such
@@ -273,6 +278,14 @@ pinned-SDK runner. Neither task is launched automatically by build/check.
 Output:
 
 - `intellij-plugin/build/distributions/*.zip`
+
+### Compare prompt and rule changes
+
+Run `node scripts/compare-prompts.mjs --suite quick` from the repository root to compare HEAD
+with local resources. The default uses synthetic recordings, not a provider. Markdown goes to
+stderr; use `--output report.json` for a new JSON report. See the
+[benchmark guide](docs/architecture/review-benchmarks.md#paired-prompt-comparisons) for rule
+ablation, held-out cases, and opt-in live model comparisons.
 
 ### Measure review recall against a reference reviewer
 

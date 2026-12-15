@@ -1,0 +1,13 @@
+name: changed-contract-unchanged-consumer
+description: A behavior change breaks an existing consumer without a signature change.
+trigger: >-
+  Changed shared API, interface implementation, formatter, serializer or helper changes
+  defaults, error signaling, return meaning, units, ordering or transaction boundaries.
+prompt: |
+  Compare old and new behavior for one supported input. Follow the changed implementation
+  through actual dispatch, wrappers and conversions to an unchanged consumer relying on
+  the previous guarantee. Cite the consumer path and symbol, old and new values or effects,
+  and the resulting wrong branch or output. Anchor a single issue on the changed producer,
+  not on unchanged callers. Skip speculative clients, unreachable overrides, intentional
+  migrations with compatible consumers, and differences neutralized by adapters. A changed
+  value alone is not evidence of breakage.

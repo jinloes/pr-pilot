@@ -70,6 +70,7 @@ Index non-obvious active constraints here; record each as a `###` section in the
 
 **Review benchmarks** ([review-benchmarks.md](docs/architecture/review-benchmarks.md))
 
+- [Paired prompt comparisons](docs/architecture/review-benchmarks.md#paired-prompt-comparisons)
 - [Recall benchmark withholds the reference answers](docs/architecture/review-benchmarks.md#recall-benchmark-withholds-the-reference-answers)
 - [Recall benchmark diffs against the base the reference reviewer saw](docs/architecture/review-benchmarks.md#recall-benchmark-diffs-against-the-base-the-reference-reviewer-saw)
 - [ReviewBench runs never consult GitHub and delegate scoring](docs/architecture/review-benchmarks.md#reviewbench-runs-never-consult-github-and-delegate-scoring)

@@ -16,10 +16,12 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorCompletionService;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -177,7 +179,11 @@ final class ReviewRulesPass {
                     onStatus.accept(deadlineStatus(names(rules)));
                     return null;
                 }
-                sleep(deadline);
+                try {
+                    future.get(waitMillis(deadline), TimeUnit.MILLISECONDS);
+                } catch (TimeoutException pending) {
+                    // Recheck cancellation and the overall deadline between bounded waits.
+                }
             }
             triggered = parseSelection(future.get());
         } catch (ExecutionException failed) {
@@ -206,6 +212,7 @@ final class ReviewRulesPass {
         @SuppressWarnings("unchecked")
         List<LineComment>[] results = new List[rules.size()];
         Map<Future<Map<String, List<LineComment>>>, Integer> running = new LinkedHashMap<>();
+        var completed = new ExecutorCompletionService<Map<String, List<LineComment>>>(executor);
         int next = 0;
         try {
             while (next < batches.size() || !running.isEmpty()) {
@@ -215,7 +222,8 @@ final class ReviewRulesPass {
                     authority.check();
                     RuleBatch batch = batches.get(next);
                     running.put(
-                            executor.submit(() -> applyBatch(batch.rules(), ruleRequest, manifest)),
+                            completed.submit(
+                                    () -> applyBatch(batch.rules(), ruleRequest, manifest)),
                             next);
                     next++;
                 }
@@ -234,7 +242,9 @@ final class ReviewRulesPass {
                     onStatus.accept(deadlineStatus(names(skipped)));
                     break;
                 }
-                if (!collectFinished(batches, running, results, onStatus)) sleep(deadline);
+                if (!collectFinished(batches, running, results, onStatus)) {
+                    completed.poll(waitMillis(deadline), TimeUnit.MILLISECONDS);
+                }
             }
         } finally {
             running.keySet().forEach(future -> future.cancel(true));
@@ -491,9 +501,9 @@ final class ReviewRulesPass {
         return System.nanoTime() - deadline >= 0;
     }
 
-    private void sleep(long deadline) throws InterruptedException {
+    private long waitMillis(long deadline) {
         long remaining = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime());
-        Thread.sleep(Math.max(1, Math.min(pollMillis, remaining)));
+        return Math.max(1, Math.min(pollMillis, remaining));
     }
 
     static String deadlineStatus(String skipped) {

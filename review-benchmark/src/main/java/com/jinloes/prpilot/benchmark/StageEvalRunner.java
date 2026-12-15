@@ -18,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -27,6 +28,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -40,8 +42,8 @@ import org.apache.commons.lang3.StringUtils;
  * validation, rule-selection, hygiene, CI-suppression, and suggestion-guard stages:
  *
  * <ul>
- *   <li><b>Deterministic mode (default):</b> uses recorded stage outputs for zero-cost, sub-second
- *       regression checks (also run automatically in {@code :review-benchmark:test}).
+ *   <li><b>Deterministic mode (default):</b> uses recorded stage outputs for offline regression
+ *       checks (also run automatically in {@code :review-benchmark:test}).
  *   <li><b>Live downstream mode ({@code --live}):</b> replays frozen primary JSON in 0ms and runs
  *       only the single-turn downstream stages (critique, rule selection/agents, hygiene) against
  *       the configured live provider ({@code copilot} or {@code claude}), measuring prompt/rule
@@ -97,7 +99,8 @@ public final class StageEvalRunner {
             List<String> expectedKeptAnchors,
             List<String> expectedDroppedAnchors,
             List<String> expectedRuleTags,
-            Map<String, String> expectedSuggestedChanges) {}
+            Map<String, String> expectedSuggestedChanges,
+            boolean exactAnchors) {}
 
     public record CaseOutcome(
             String id,
@@ -108,6 +111,10 @@ public final class StageEvalRunner {
             int keptTotal,
             int droppedHits,
             int droppedTotal,
+            int repeatedAnchors,
+            int liveCalls,
+            boolean incomplete,
+            List<String> expectedAnchorsDroppedByValidation,
             long elapsedMs,
             List<String> failures) {}
 
@@ -121,6 +128,11 @@ public final class StageEvalRunner {
             int droppedHits,
             int droppedTotal,
             double falsePositiveSuppressionRate,
+            Double anchorPrecision,
+            Double cleanCaseFalsePositiveRate,
+            int repeatedAnchors,
+            int liveCalls,
+            int expectedAnchorsDroppedByValidation,
             long totalElapsedMs,
             List<CaseOutcome> cases) {
         public boolean allPassed() {
@@ -130,7 +142,11 @@ public final class StageEvalRunner {
 
     @FunctionalInterface
     interface CaseExecutor {
-        ReviewResult execute(EvalCase evalCase, PRReviewRequest request, RecordedStages stages)
+        ReviewResult execute(
+                EvalCase evalCase,
+                PRReviewRequest request,
+                RecordedStages stages,
+                Consumer<String> status)
                 throws Exception;
     }
 
@@ -171,7 +187,7 @@ public final class StageEvalRunner {
 
         CaseExecutor executor =
                 options.live()
-                        ? (evalCase, request, stages) -> {
+                        ? (evalCase, request, stages, statusSink) -> {
                             Path workspace = materializeDiffWorkspace(evalCase.diff());
                             try {
                                 return ReviewStageReplay.replayWithLiveDownstreamStages(
@@ -184,6 +200,7 @@ public final class StageEvalRunner {
                                         evalCase.selfCritique(),
                                         evalCase.supervisorEnabled(),
                                         status -> {
+                                            statusSink.accept(status);
                                             if (!options.json()) {
                                                 err.println("  [" + evalCase.id() + "] " + status);
                                             }
@@ -192,13 +209,13 @@ public final class StageEvalRunner {
                                 deleteWorkspace(workspace);
                             }
                         }
-                        : (evalCase, request, stages) ->
+                        : (evalCase, request, stages, statusSink) ->
                                 ReviewStageReplay.replayDeterministic(
                                         request,
                                         stages,
                                         evalCase.selfCritique(),
                                         evalCase.supervisorEnabled(),
-                                        ignored -> {});
+                                        statusSink);
 
         SuiteSummary summary =
                 evaluateSuite(
@@ -277,7 +294,9 @@ public final class StageEvalRunner {
                 throw new IllegalStateException(
                         "Missing bundled corpus resource: " + DEFAULT_CORPUS_RESOURCE);
             }
-            return JSON.readValue(in, new TypeReference<List<EvalCase>>() {});
+            List<EvalCase> cases = JSON.readValue(in, new TypeReference<List<EvalCase>>() {});
+            cases.addAll(BehavioralRuleCases.cases());
+            return cases;
         }
     }
 
@@ -291,13 +310,13 @@ public final class StageEvalRunner {
         return evaluateSuite(
                 "deterministic",
                 loadBundledCorpus(),
-                (evalCase, request, stages) ->
+                (evalCase, request, stages, statusSink) ->
                         ReviewStageReplay.replayDeterministic(
                                 request,
                                 stages,
                                 evalCase.selfCritique(),
                                 evalCase.supervisorEnabled(),
-                                ignored -> {}));
+                                statusSink));
     }
 
     static SuiteSummary evaluateSuite(String mode, List<EvalCase> corpus, CaseExecutor executor)
@@ -309,6 +328,10 @@ public final class StageEvalRunner {
         int totalKeptExpected = 0;
         int totalDroppedHits = 0;
         int totalDroppedExpected = 0;
+        int exactHits = 0;
+        int exactFindings = 0;
+        int cleanCases = 0;
+        int noisyCases = 0;
 
         for (int index = 0; index < corpus.size(); index++) {
             EvalCase evalCase = corpus.get(index);
@@ -321,6 +344,14 @@ public final class StageEvalRunner {
             totalKeptExpected += outcome.keptTotal();
             totalDroppedHits += outcome.droppedHits();
             totalDroppedExpected += outcome.droppedTotal();
+            if (evalCase.exactAnchors() && !outcome.incomplete()) {
+                exactHits += outcome.keptHits();
+                exactFindings += outcome.actualAnchors().size();
+                if (outcome.keptTotal() == 0) {
+                    cleanCases++;
+                    if (!outcome.actualAnchors().isEmpty()) noisyCases++;
+                }
+            }
         }
 
         double recall = totalKeptExpected == 0 ? 1.0 : (double) totalKeptHits / totalKeptExpected;
@@ -337,6 +368,13 @@ public final class StageEvalRunner {
                 totalDroppedHits,
                 totalDroppedExpected,
                 suppression,
+                exactFindings == 0 ? null : (double) exactHits / exactFindings,
+                cleanCases == 0 ? null : (double) noisyCases / cleanCases,
+                outcomes.stream().mapToInt(CaseOutcome::repeatedAnchors).sum(),
+                outcomes.stream().mapToInt(CaseOutcome::liveCalls).sum(),
+                outcomes.stream()
+                        .mapToInt(c -> c.expectedAnchorsDroppedByValidation().size())
+                        .sum(),
                 elapsedMs,
                 List.copyOf(outcomes));
     }
@@ -344,6 +382,14 @@ public final class StageEvalRunner {
     private static CaseOutcome evaluateCase(int prNumber, EvalCase evalCase, CaseExecutor executor)
             throws Exception {
         long started = System.nanoTime();
+        PRReviewRequest request = requestFor(prNumber, evalCase);
+        RecordedStages stages = toRecordedStages(evalCase);
+        List<String> statuses = Collections.synchronizedList(new ArrayList<>());
+        ReviewResult result = executor.execute(evalCase, request, stages, statuses::add);
+        return score(evalCase, result, statuses, started);
+    }
+
+    static PRReviewRequest requestFor(int prNumber, EvalCase evalCase) {
         PullRequest pr =
                 new PullRequest(
                         StringUtils.defaultString(evalCase.title()),
@@ -364,15 +410,14 @@ public final class StageEvalRunner {
                                                 new CiAnnotation(
                                                         a.file(), a.line(), a.level(), a.message()))
                                 .toList();
-        PRReviewRequest request =
-                PRReviewRequest.builder(pr, evalCase.diff())
-                        .builtInRules(evalCase.builtInRules())
-                        .ciAnnotations(ci)
-                        .build();
+        return PRReviewRequest.builder(pr, evalCase.diff())
+                .builtInRules(evalCase.builtInRules())
+                .ciAnnotations(ci)
+                .build();
+    }
 
-        RecordedStages stages = toRecordedStages(evalCase);
-        ReviewResult result = executor.execute(evalCase, request, stages);
-
+    static CaseOutcome score(
+            EvalCase evalCase, ReviewResult result, List<String> statuses, long started) {
         List<String> actualAnchors =
                 result.getLineComments().stream()
                         .map(c -> c.getFile() + ":" + c.getLine())
@@ -390,7 +435,35 @@ public final class StageEvalRunner {
         }
 
         List<String> expectedKept =
-                evalCase.expectedKeptAnchors() == null ? List.of() : evalCase.expectedKeptAnchors();
+                evalCase.expectedKeptAnchors() == null
+                        ? List.of()
+                        : evalCase.expectedKeptAnchors().stream().distinct().toList();
+        int repeated = actualAnchors.size() - actualAnchorSet.size();
+        boolean incomplete = false;
+        if (evalCase.exactAnchors()) {
+            if (repeated > 0) failures.add("repeated finding anchors: " + repeated);
+            for (String anchor : actualAnchorSet) {
+                if (!expectedKept.contains(anchor)) failures.add("unexpected finding at " + anchor);
+            }
+            for (String status : statuses) {
+                if (status.startsWith("Final validation failed;")
+                        || status.startsWith("Rule phase hit the ")
+                        || status.startsWith("Rule selection failed;")
+                        || status.endsWith(" failed; continuing")
+                        || status.startsWith("Hygiene pass failed;")) {
+                    failures.add("incomplete evaluation: " + status);
+                    incomplete = true;
+                }
+            }
+        }
+        List<String> validationDrops =
+                statuses.stream()
+                        .map(ReviewBenchmark::parseDropped)
+                        .filter(Objects::nonNull)
+                        .map(f -> f.path() + ":" + f.line())
+                        .filter(expectedKept::contains)
+                        .distinct()
+                        .toList();
         int keptHits = 0;
         for (String expected : expectedKept) {
             if (actualAnchorSet.contains(expected)) {
@@ -463,11 +536,15 @@ public final class StageEvalRunner {
                 expectedKept.size(),
                 droppedHits,
                 expectedDropped.size(),
+                repeated,
+                (int) statuses.stream().filter(ReviewStageReplay.LIVE_CALL_STATUS::equals).count(),
+                incomplete,
+                validationDrops,
                 elapsedMs,
                 List.copyOf(failures));
     }
 
-    private static RecordedStages toRecordedStages(EvalCase evalCase) throws IOException {
+    static RecordedStages toRecordedStages(EvalCase evalCase) throws IOException {
         Map<String, String> ruleResponses = new LinkedHashMap<>();
         if (evalCase.ruleAgentResponses() != null) {
             for (Map.Entry<String, JsonNode> entry : evalCase.ruleAgentResponses().entrySet()) {
@@ -588,5 +665,14 @@ public final class StageEvalRunner {
                 summary.droppedTotal(),
                 summary.falsePositiveSuppressionRate() * 100.0,
                 summary.totalElapsedMs());
+        out.printf(
+                "Exact-case anchor precision: %s | clean-case FP rate: %s | repeated anchors: %d | expected anchors dropped by validation: %d | live calls: %d%n",
+                summary.anchorPrecision() == null ? "n/a" : summary.anchorPrecision(),
+                summary.cleanCaseFalsePositiveRate() == null
+                        ? "n/a"
+                        : summary.cleanCaseFalsePositiveRate(),
+                summary.repeatedAnchors(),
+                summary.expectedAnchorsDroppedByValidation(),
+                summary.liveCalls());
     }
 }

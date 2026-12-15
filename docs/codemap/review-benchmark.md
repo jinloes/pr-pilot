@@ -42,6 +42,11 @@ pipeline stages. It is not shipped with either host.
 - `benchmark/ProviderCanary.java` - Fast live CLI/SDK contract canary (`:review-benchmark:providerCanary`):
   binary preflight, live `Source.ACCOUNT` Copilot/Antigravity model discovery, temporary checkout
   setup, and anchored `ReviewResult` validation (`ProviderCanaryTest`).
+- `benchmark/PromptTrial.java` - Single-snapshot review worker, matching and rule attribution.
+  `scripts/compare-prompts.mjs` orchestrates revisions, mutations and providers; `prompt-cases.mjs`
+  supplies synthetic pairs and `prompt-score.mjs` renders paired metrics and warnings.
+- `benchmark/BehavioralRuleCases.java` - Matched positive, cross-file and negative controls
+  for the behavioral rules, with exact finding locations.
 - `benchmark/StageEvalRunner.java` and `src/main/resources/stage-eval/cases.json` - Stage-isolated
   golden evaluation harness (`:review-benchmark:stageEval`), supporting deterministic recorded
   replay (run in `StageEvalRunnerTest`) and `--live` single-turn downstream critique/rule/hygiene

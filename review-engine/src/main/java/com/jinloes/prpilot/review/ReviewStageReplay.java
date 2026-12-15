@@ -10,10 +10,12 @@ import com.jinloes.prpilot.model.ReviewResult;
 import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
@@ -30,6 +32,7 @@ import org.apache.commons.lang3.Strings;
  * rule-trigger selection, hygiene) hit a live provider without a 40-turn worktree exploration loop.
  */
 public final class ReviewStageReplay {
+    public static final String LIVE_CALL_STATUS = "Stage eval: calling live provider";
 
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final Pattern RULE_NAME_HEADER =
@@ -119,30 +122,71 @@ public final class ReviewStageReplay {
             throws IOException, InterruptedException {
         Objects.requireNonNull(request, "request");
         Objects.requireNonNull(frozenPrimaryRawJson, "frozenPrimaryRawJson");
-        Objects.requireNonNull(provider, "provider");
-        String dir = workingDir != null ? workingDir.getAbsolutePath() : null;
-        ReviewProviderExecutor liveDelegate =
-                switch (provider) {
-                    case COPILOT ->
-                            new ReviewProviderExecutor.CopilotExecutor(
-                                    new CopilotService(dir),
-                                    StringUtils.defaultString(model),
-                                    StringUtils.defaultIfBlank(
-                                            effort, CopilotService.DEFAULT_REASONING_EFFORT),
-                                    false,
-                                    null);
-                    case ANTIGRAVITY ->
-                            new ReviewProviderExecutor.AntigravityExecutor(
-                                    new AntigravityService(dir), StringUtils.defaultString(model));
-                    case CLAUDE ->
-                            new ReviewProviderExecutor.ClaudeExecutor(
-                                    new ClaudeService(dir), StringUtils.defaultString(model));
-                };
-        ReviewProviderExecutor hybrid = new HybridStageExecutor(frozenPrimaryRawJson, liveDelegate);
         Consumer<String> statusSink = onStatus != null ? onStatus : ignored -> {};
+        ReviewProviderExecutor hybrid =
+                new HybridStageExecutor(
+                        frozenPrimaryRawJson,
+                        liveProvider(provider, model, effort, workingDir),
+                        statusSink,
+                        ignored -> {});
         return new ReviewPipelineService(
                         hybrid, new ChunkedReviewService(), new ReviewCoverageAnalyzer())
                 .review(request, false, selfCritique, supervisorEnabled, statusSink, null);
+    }
+
+    private static ReviewProviderExecutor liveProvider(
+            ReviewProvider provider, String model, String effort, File workingDir) {
+        Objects.requireNonNull(provider, "provider");
+        String dir = workingDir != null ? workingDir.getAbsolutePath() : null;
+        return switch (provider) {
+            case COPILOT ->
+                    new ReviewProviderExecutor.CopilotExecutor(
+                            new CopilotService(dir),
+                            StringUtils.defaultString(model),
+                            StringUtils.defaultIfBlank(
+                                    effort, CopilotService.DEFAULT_REASONING_EFFORT),
+                            false,
+                            null);
+            case ANTIGRAVITY ->
+                    new ReviewProviderExecutor.AntigravityExecutor(
+                            new AntigravityService(dir), StringUtils.defaultString(model));
+            case CLAUDE ->
+                    new ReviewProviderExecutor.ClaudeExecutor(
+                            new ClaudeService(dir), StringUtils.defaultString(model));
+        };
+    }
+
+    public record StageCall(
+            String stage, long elapsedMs, int promptBytes, List<String> rules, boolean succeeded) {}
+
+    /** Validate the actual loader result before spending quota on a snapshot. */
+    public static List<String> snapshotRuleNames(String directory) {
+        return LocalReviewRules.load(directory, false).stream()
+                .map(LocalReviewRules.Rule::name)
+                .toList();
+    }
+
+    /** Benchmark only. Unlike downstream replay, this also executes the primary review. */
+    public static ReviewResult measureReview(
+            PRReviewRequest request,
+            RecordedStages recorded,
+            ReviewProvider provider,
+            String model,
+            String effort,
+            File workingDir,
+            boolean critique,
+            boolean supervisor,
+            Consumer<String> status,
+            Consumer<StageCall> calls)
+            throws IOException, InterruptedException {
+        ReviewProviderExecutor delegate =
+                recorded == null
+                        ? liveProvider(provider, model, effort, workingDir)
+                        : new RecordedStageExecutor(recorded);
+        var measured = new HybridStageExecutor(null, delegate, status, calls);
+        return new ReviewPipelineService(
+                        measured, new ChunkedReviewService(), new ReviewCoverageAnalyzer())
+                .review(request, false, critique, supervisor, status, null);
     }
 
     static ReviewPassResult parseFrozenPrimary(PRReviewRequest request, String primaryRawJson)
@@ -293,11 +337,18 @@ public final class ReviewStageReplay {
     private static final class HybridStageExecutor implements ReviewProviderExecutor {
         private final String frozenPrimaryRawJson;
         private final ReviewProviderExecutor liveDelegate;
+        private final Consumer<String> status;
+        private final Consumer<StageCall> calls;
 
         private HybridStageExecutor(
-                String frozenPrimaryRawJson, ReviewProviderExecutor liveDelegate) {
+                String frozenPrimaryRawJson,
+                ReviewProviderExecutor liveDelegate,
+                Consumer<String> status,
+                Consumer<StageCall> calls) {
             this.frozenPrimaryRawJson = frozenPrimaryRawJson;
             this.liveDelegate = liveDelegate;
+            this.status = status;
+            this.calls = calls;
         }
 
         @Override
@@ -305,8 +356,25 @@ public final class ReviewStageReplay {
                 PRReviewRequest request,
                 Consumer<String> onStatus,
                 BiConsumer<String, String> onChunk)
-                throws IOException {
-            return parseFrozenPrimary(request, frozenPrimaryRawJson);
+                throws IOException, InterruptedException {
+            if (frozenPrimaryRawJson != null)
+                return parseFrozenPrimary(request, frozenPrimaryRawJson);
+            int bytes = ReviewPrompts.buildPrompt(request).getBytes(StandardCharsets.UTF_8).length;
+            long start = System.nanoTime();
+            boolean success = false;
+            try {
+                var result = liveDelegate.primary(request, onStatus, onChunk);
+                success = true;
+                return result;
+            } finally {
+                calls.accept(
+                        new StageCall(
+                                "primary",
+                                TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start),
+                                bytes,
+                                List.of(),
+                                success));
+            }
         }
 
         @Override
@@ -317,10 +385,39 @@ public final class ReviewStageReplay {
                 boolean allowMcp,
                 Consumer<String> onStatus)
                 throws IOException, InterruptedException {
-            if (!isDownstreamStagePrompt(prompt)) {
+            if (frozenPrimaryRawJson != null && !isDownstreamStagePrompt(prompt)) {
                 return emptyReviewJson("COMMENT");
             }
-            return liveDelegate.complete(prompt, timeoutMillis, allowReadTools, allowMcp, onStatus);
+            if (frozenPrimaryRawJson != null) status.accept(LIVE_CALL_STATUS);
+            String stage = "supervision";
+            List<String> rules = List.of();
+            if (prompt.startsWith(ReviewRulePrompts.RULE_SELECTION_PREAMBLE)) stage = "selection";
+            else if (prompt.startsWith(ReviewCritiquePrompts.CRITIQUE_PREAMBLE)) stage = "critique";
+            else if (prompt.startsWith(ReviewHygienePrompts.HYGIENE_PREAMBLE)) stage = "hygiene";
+            else if (prompt.startsWith(ReviewRulePrompts.RULE_BATCH_REVIEW_PREAMBLE)) {
+                stage = "rules";
+                rules = extractBatchRuleNames(prompt);
+            } else if (prompt.startsWith(ReviewRulePrompts.RULE_REVIEW_PREAMBLE)) {
+                stage = "rules";
+                rules = List.of(extractRuleName(prompt));
+            }
+            long start = System.nanoTime();
+            boolean success = false;
+            try {
+                String result =
+                        liveDelegate.complete(
+                                prompt, timeoutMillis, allowReadTools, allowMcp, onStatus);
+                success = true;
+                return result;
+            } finally {
+                calls.accept(
+                        new StageCall(
+                                stage,
+                                TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start),
+                                prompt.getBytes(StandardCharsets.UTF_8).length,
+                                rules,
+                                success));
+            }
         }
 
         @Override

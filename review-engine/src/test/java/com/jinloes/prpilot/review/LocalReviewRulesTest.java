@@ -229,20 +229,19 @@ class LocalReviewRulesTest {
                             "state-published-before-yield",
                             "typed-identifier",
                             "flag-off-companion-leak",
-                            "eager-dependency-load-breaks-fail-soft");
+                            "eager-dependency-load-breaks-fail-soft",
+                            "stale-async-completion",
+                            "partial-batch-success",
+                            "absent-vs-explicit-value",
+                            "cancellation-without-propagation",
+                            "changed-contract-unchanged-consumer");
             assertThat(builtIn).allSatisfy(rule -> assertThat(rule.structured()).isTrue());
             assertThat(builtIn)
                     .extracting(Rule::source)
-                    .containsExactly(
-                            "built-in/helper-reuse.yaml",
-                            "built-in/parallel-abstraction.yaml",
-                            "built-in/telemetry-default-semantics.yaml",
-                            "built-in/ambiguous-delimiter.yaml",
-                            "built-in/unbounded-fanout.yaml",
-                            "built-in/state-published-before-yield.yaml",
-                            "built-in/typed-identifier.yaml",
-                            "built-in/flag-off-companion-leak.yaml",
-                            "built-in/eager-dependency-load-breaks-fail-soft.yaml");
+                    .containsExactlyElementsOf(
+                            builtIn.stream()
+                                    .map(rule -> "built-in/" + rule.name() + ".yaml")
+                                    .toList());
         }
 
         @Test
@@ -328,39 +327,28 @@ class LocalReviewRulesTest {
 
     @Nested
     class LoadWithBuiltIns {
+        private List<String> builtInsExcept(String excluded) {
+            return LocalReviewRules.builtIn().stream()
+                    .map(Rule::name)
+                    .filter(name -> !name.equals(excluded))
+                    .toList();
+        }
+
         @Test
         void putsBuiltInsBeforeUserRules() throws IOException {
             write("team.yaml", yamlRule("team", "always"));
 
             assertThat(LocalReviewRules.load(rules.toString(), true))
                     .extracting(Rule::name)
-                    .containsExactly(
-                            "helper-reuse",
-                            "parallel-abstraction",
-                            "telemetry-default-semantics",
-                            "ambiguous-delimiter",
-                            "unbounded-fanout",
-                            "state-published-before-yield",
-                            "typed-identifier",
-                            "flag-off-companion-leak",
-                            "eager-dependency-load-breaks-fail-soft",
-                            "team");
+                    .containsExactlyElementsOf(
+                            Stream.concat(builtInsExcept("").stream(), Stream.of("team")).toList());
         }
 
         @Test
         void returnsBuiltInsWithoutAUserFolder() {
             assertThat(LocalReviewRules.load(null, true))
                     .extracting(Rule::name)
-                    .containsExactly(
-                            "helper-reuse",
-                            "parallel-abstraction",
-                            "telemetry-default-semantics",
-                            "ambiguous-delimiter",
-                            "unbounded-fanout",
-                            "state-published-before-yield",
-                            "typed-identifier",
-                            "flag-off-companion-leak",
-                            "eager-dependency-load-breaks-fail-soft");
+                    .containsExactlyElementsOf(builtInsExcept(""));
         }
 
         @Test
@@ -381,18 +369,13 @@ class LocalReviewRulesTest {
 
             assertThat(loaded)
                     .extracting(Rule::name)
-                    .containsExactly(
-                            "parallel-abstraction",
-                            "telemetry-default-semantics",
-                            "ambiguous-delimiter",
-                            "unbounded-fanout",
-                            "state-published-before-yield",
-                            "typed-identifier",
-                            "flag-off-companion-leak",
-                            "eager-dependency-load-breaks-fail-soft",
-                            "helper-reuse");
-            assertThat(loaded.get(8).source()).isEqualTo("mine.yaml");
-            assertThat(loaded.get(8).trigger()).isEqualTo("my trigger");
+                    .containsExactlyElementsOf(
+                            Stream.concat(
+                                            builtInsExcept("helper-reuse").stream(),
+                                            Stream.of("helper-reuse"))
+                                    .toList());
+            assertThat(loaded.getLast().source()).isEqualTo("mine.yaml");
+            assertThat(loaded.getLast().trigger()).isEqualTo("my trigger");
         }
 
         @Test
@@ -401,15 +384,7 @@ class LocalReviewRulesTest {
 
             assertThat(LocalReviewRules.load(rules.toString(), true))
                     .extracting(Rule::name)
-                    .containsExactly(
-                            "helper-reuse",
-                            "parallel-abstraction",
-                            "ambiguous-delimiter",
-                            "unbounded-fanout",
-                            "state-published-before-yield",
-                            "typed-identifier",
-                            "flag-off-companion-leak",
-                            "eager-dependency-load-breaks-fail-soft");
+                    .containsExactlyElementsOf(builtInsExcept("telemetry-default-semantics"));
         }
 
         @Test
@@ -418,17 +393,9 @@ class LocalReviewRulesTest {
 
             assertThat(LocalReviewRules.load(rules.toString(), true))
                     .extracting(Rule::name)
-                    .containsExactly(
-                            "helper-reuse",
-                            "parallel-abstraction",
-                            "telemetry-default-semantics",
-                            "ambiguous-delimiter",
-                            "unbounded-fanout",
-                            "state-published-before-yield",
-                            "typed-identifier",
-                            "flag-off-companion-leak",
-                            "eager-dependency-load-breaks-fail-soft",
-                            "helper-reuse.md");
+                    .containsExactlyElementsOf(
+                            Stream.concat(builtInsExcept("").stream(), Stream.of("helper-reuse.md"))
+                                    .toList());
         }
     }
 }

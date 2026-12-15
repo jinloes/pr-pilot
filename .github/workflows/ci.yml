@@ -28,6 +28,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
 
       - name: Set up Java
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -63,6 +64,23 @@ jobs:
         run: |
           umask 022
           ./gradlew check jacocoAggregateReport -Pcoverage --continue
+
+      - name: Compare recorded prompt cases
+        run: |
+          baseline=HEAD
+          if git rev-parse --verify --quiet HEAD^ >/dev/null; then baseline=HEAD^; fi
+          node scripts/compare-prompts.mjs --suite full --baseline "$baseline" \
+            --output review-benchmark/build/comparison/report.json 2> "$RUNNER_TEMP/prompt-summary.md" \
+            || { cat "$RUNNER_TEMP/prompt-summary.md"; exit 1; }
+          cat "$RUNNER_TEMP/prompt-summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload recorded prompt comparison
+        if: always() && hashFiles('review-benchmark/build/comparison/report.json') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: prompt-comparison
+          path: review-benchmark/build/comparison/report.json
+          retention-days: 7
 
       - name: Show JDK and build directory permissions
         if: failure()
