@@ -10,6 +10,7 @@ import { MarkdownContent } from '../MarkdownContent/MarkdownContent'
 import { useI18n } from '@/i18n/I18nProvider'
 import { parseStructuredResult, type ExampleFixResult, type StructuredResult, type VerifyResult } from './structuredResult'
 import { attachPatchBlocker, MAX_ATTACHED_PATCH_CHARS } from '@/lib/attachPatch'
+import type { DraftActionOutcome } from '../ReviewPane/reviewControllerState'
 
 interface Message {
   role: 'user' | 'assistant'
@@ -46,9 +47,9 @@ interface Props {
   onPendingMessageSent?: () => void
   contextSummary?: string[]
   /** Applies a verify verdict's suggested action to the comment identified by `token`. */
-  onApplyVerifyAction?: (result: VerifyResult, token: string) => void
+  onApplyVerifyAction?: (result: VerifyResult, token: string) => DraftActionOutcome
   /** Appends an example fix's patch to the comment identified by `token`. */
-  onAttachExamplePatch?: (result: ExampleFixResult, token: string) => void
+  onAttachExamplePatch?: (result: ExampleFixResult, token: string) => DraftActionOutcome
   /** Starts placing an assistant reply as an inline review comment; absent when the diff is read-only. */
   onAddReplyToReview?: (body: string) => void
   /** Reports whether the chat transcript has messages or an active turn so the host panel can collapse empty space. */
@@ -83,7 +84,7 @@ export function ChatPane({
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [activeContextSummary, setActiveContextSummary] = useState<string[] | null>(null)
-  const [appliedTokens, setAppliedTokens] = useState<Set<string>>(new Set())
+  const [outcomes, setOutcomes] = useState(new Map<string, DraftActionOutcome>())
   const messagesRef = useRef<HTMLDivElement>(null)
   const sentPendingMessageIdRef = useRef<number | null>(null)
   const pendingTokenRef = useRef<string | undefined>(undefined)
@@ -97,7 +98,7 @@ export function ChatPane({
     setInput('')
     setBusy(false)
     setActiveContextSummary(null)
-    setAppliedTokens(new Set())
+    setOutcomes(new Map())
     pendingTokenRef.current = undefined
     pendingContextSummaryRef.current = []
     activeOperationIdRef.current = null
@@ -189,14 +190,8 @@ export function ChatPane({
     })
   }, [pendingMessage, busy, onPendingMessageSent, contextSummary])
 
-  function handleApplyVerifyAction(result: VerifyResult, token: string) {
-    onApplyVerifyAction?.(result, token)
-    setAppliedTokens((prev) => new Set(prev).add(token))
-  }
-
-  function handleAttachExamplePatch(result: ExampleFixResult, token: string) {
-    onAttachExamplePatch?.(result, token)
-    setAppliedTokens((prev) => new Set(prev).add(token))
+  function recordOutcome(token: string, outcome: DraftActionOutcome) {
+    setOutcomes((prev) => new Map(prev).set(token, outcome ?? 'unavailable'))
   }
 
   useEffect(() => {
@@ -207,6 +202,7 @@ export function ChatPane({
   }, [messages.length, busy])
 
   function handleClear() {
+    setOutcomes(new Map())
     const operationId = activeOperationIdRef.current ?? newOperationId()
     setMessages([])
     setStreaming('')
@@ -251,6 +247,7 @@ export function ChatPane({
   }
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       handleSend()
@@ -271,7 +268,7 @@ export function ChatPane({
     : (latestMessageContext ?? contextSummary)
 
   return (
-    <section className="flex flex-1 min-h-0 flex-col border-t border-border bg-card" aria-labelledby="chat-heading">
+    <section className="flex flex-1 min-h-0 flex-col overflow-y-auto border-t border-border bg-card" aria-labelledby="chat-heading">
       <LiveStatus message={busy ? 'AI response in progress' : streaming ? 'AI response started' : ''} />
       <div className="flex items-center justify-between px-3 py-1.5 border-b border-border shrink-0">
         <h2 id="chat-heading" className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
@@ -302,7 +299,7 @@ export function ChatPane({
         tabIndex={0}
         className={cn(
           'flex-1 min-h-0 overflow-y-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-          hasContent ? 'p-3 space-y-3' : 'p-0',
+          hasContent ? 'min-h-16 p-3 space-y-3' : 'p-0',
         )}
       >
         {hasContent && (
@@ -319,15 +316,15 @@ export function ChatPane({
                     result={structured}
                     onApplyVerifyAction={
                       m.token && onApplyVerifyAction
-                        ? (verify) => handleApplyVerifyAction(verify, m.token!)
+                        ? (verify) => recordOutcome(m.token!, onApplyVerifyAction(verify, m.token!))
                         : undefined
                     }
                     onAttachExamplePatch={
                       m.token && onAttachExamplePatch
-                        ? (fix) => handleAttachExamplePatch(fix, m.token!)
+                        ? (fix) => recordOutcome(m.token!, onAttachExamplePatch(fix, m.token!))
                         : undefined
                     }
-                    applied={!!m.token && appliedTokens.has(m.token)}
+                    outcome={m.token ? outcomes.get(m.token) : undefined}
                   />
                 ) : (
                   <div
@@ -440,7 +437,7 @@ export function ChatPane({
         <Textarea
           id="pr-chat-input"
           className={cn(
-            'resize-none text-sm bg-background border-input focus-visible:ring-ring',
+            'min-w-0 resize-none text-sm bg-background border-input focus-visible:ring-ring',
             hasContent ? 'min-h-[60px]' : 'min-h-[40px] py-2',
           )}
           placeholder="Ask about this PR…"
@@ -494,19 +491,26 @@ function StructuredResultCard({
   result,
   onApplyVerifyAction,
   onAttachExamplePatch,
-  applied = false,
+  outcome,
 }: {
   result: StructuredResult
   onApplyVerifyAction?: (result: VerifyResult) => void
   onAttachExamplePatch?: (result: ExampleFixResult) => void
-  applied?: boolean
+  outcome?: DraftActionOutcome
 }) {
   return (
     <div className="w-full max-w-[90%] rounded-md border border-border bg-secondary text-secondary-foreground overflow-hidden">
       {result.kind === 'verify' ? (
-        <VerifyResultCard result={result} onApply={onApplyVerifyAction} applied={applied} />
+        <VerifyResultCard result={result} onApply={onApplyVerifyAction} outcome={outcome} />
       ) : (
-        <ExampleFixResultCard result={result} onAttach={onAttachExamplePatch} attached={applied} />
+        <ExampleFixResultCard result={result} onAttach={onAttachExamplePatch} outcome={outcome} />
+      )}
+      {(outcome === 'stale' || outcome === 'unavailable') && (
+        <p role="status" className="px-3 pb-3 text-xs break-words text-status-suggestion">
+          {outcome === 'stale'
+            ? 'Comment changed or was removed. Run the action again on the current comment.'
+            : 'Could not update the draft. Check the comment and try again.'}
+        </p>
       )}
     </div>
   )
@@ -525,11 +529,11 @@ function isApplicable(result: VerifyResult): boolean {
 function VerifyResultCard({
   result,
   onApply,
-  applied = false,
+  outcome,
 }: {
   result: VerifyResult
   onApply?: (result: VerifyResult) => void
-  applied?: boolean
+  outcome?: DraftActionOutcome
 }) {
   const { label, className, Icon } = VERDICT_STYLE[result.verdict]
   const canApply = !!onApply && isApplicable(result)
@@ -551,21 +555,21 @@ function VerifyResultCard({
         </div>
       )}
       {canApply && (
-        <div className="flex items-center gap-2 pt-1">
+        <div className="flex flex-wrap items-center gap-2 pt-1">
           <Button
             variant="outline"
             size="sm"
-            className="text-xs"
-            disabled={applied}
+            className="h-auto whitespace-normal py-1 text-xs"
+            disabled={outcome === 'applied' || outcome === 'stale'}
             onClick={() => onApply?.(result)}
           >
-            {applied
+            {outcome === 'applied'
               ? 'Applied'
               : result.action === 'delete'
                 ? 'Delete this comment'
                 : 'Replace comment text'}
           </Button>
-          {!applied && (
+          {!outcome && (
             <span className="text-[11px] text-muted-foreground">Updates the draft review</span>
           )}
         </div>
@@ -591,11 +595,11 @@ function TextList({ title, items }: { title: string; items: string[] }) {
 function ExampleFixResultCard({
   result,
   onAttach,
-  attached = false,
+  outcome,
 }: {
   result: ExampleFixResult
   onAttach?: (result: ExampleFixResult) => void
-  attached?: boolean
+  outcome?: DraftActionOutcome
 }) {
   const blocker = attachPatchBlocker(result.examplePatch)
   const canAttach = !!onAttach && blocker === null
@@ -616,17 +620,17 @@ function ExampleFixResultCard({
       <TextList title="Test updates" items={result.testUpdates} />
       <TextList title="Missing context" items={result.missingContext} />
       {canAttach && (
-        <div className="flex items-center gap-2 pt-1">
+        <div className="flex flex-wrap items-center gap-2 pt-1">
           <Button
             variant="outline"
             size="sm"
-            className="text-xs"
-            disabled={attached}
+            className="h-auto whitespace-normal py-1 text-xs"
+            disabled={outcome === 'applied' || outcome === 'stale'}
             onClick={() => onAttach?.(result)}
           >
-            {attached ? 'Added to comment' : 'Add patch to comment'}
+            {outcome === 'applied' ? 'Added to comment' : 'Add patch to comment'}
           </Button>
-          {!attached && (
+          {!outcome && (
             <span className="text-[11px] text-muted-foreground">Appends it as a collapsed diff in the draft comment</span>
           )}
         </div>

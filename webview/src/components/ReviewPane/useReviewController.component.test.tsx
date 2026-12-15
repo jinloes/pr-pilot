@@ -536,23 +536,51 @@ describe('useReviewController', () => {
       expect(edited).not.toHaveProperty('suggestedChange')
     })
 
+    it.each(['revise', 'delete'] as const)('rejects stale %s after a manual change', (action) => {
+      const { result } = loadSuggestedDraft()
+      act(() => result.current.actions.verifyComment(suggestedReview.lineComments[0]))
+      const token = result.current.model.pendingChatMessage!.token!
+      act(() => result.current.actions.editCommentHandlers.onEditComment(0, 'My edit'))
+      expect(result.current.actions.applyVerifyAction({
+        kind: 'verify', verdict: 'valid', why: 'Check', evidence: [], action, replacementComment: 'Other edit',
+      }, token)).toBe('stale')
+      expect(result.current.model.result?.lineComments[0].body).toBe('My edit')
+    })
+
     it('clears the suggestion when a verifier revision is applied', () => {
       const { result } = loadSuggestedDraft()
       act(() => result.current.actions.verifyComment(suggestedReview.lineComments[0]))
       const token = result.current.model.pendingChatMessage?.token ?? ''
 
-      act(() => result.current.actions.applyVerifyAction({
-        kind: 'verify',
-        verdict: 'valid',
-        why: 'Confirmed.',
-        evidence: [],
-        action: 'revise',
-        replacementComment: 'Return a default instead.',
-      }, token))
+      act(() => {
+        expect(result.current.actions.applyVerifyAction({
+          kind: 'verify',
+          verdict: 'valid',
+          why: 'Confirmed.',
+          evidence: [],
+          action: 'revise',
+          replacementComment: 'Return a default instead.',
+        }, token)).toBe('applied')
+      })
 
       const revised = result.current.model.result?.lineComments[0]
       expect(revised?.body).toBe('Return a default instead.')
       expect(revised).not.toHaveProperty('suggestedChange')
+    })
+
+    it('reports a successful deletion once and rejects a patch for the removed comment', () => {
+      const { result } = loadSuggestedDraft()
+      act(() => result.current.actions.suggestFixComment(suggestedReview.lineComments[0]))
+      const patch = result.current.model.pendingChatMessage!.token!
+      act(() => result.current.actions.verifyComment(suggestedReview.lineComments[0]))
+      const token = result.current.model.pendingChatMessage!.token!
+      const remove = () => result.current.actions.applyVerifyAction({
+        kind: 'verify', verdict: 'invalid', why: 'Wrong', evidence: [], action: 'delete', replacementComment: null,
+      }, token)
+      act(() => { expect(remove()).toBe('applied') })
+      expect(result.current.model.result?.lineComments).toHaveLength(0)
+      expect(remove()).toBe('stale')
+      expect(result.current.actions.attachExamplePatch(exampleFix('replacement'), patch)).toBe('stale')
     })
 
     it('holds a trimmed chat reply for placement while the draft is editable, until cancelled', () => {
@@ -588,7 +616,7 @@ describe('useReviewController', () => {
       const token = result.current.model.pendingChatMessage?.token ?? ''
       expect(token).toMatch(/^fix-/)
 
-      act(() => result.current.actions.attachExamplePatch(exampleFix('```diff\n-a\n+b\n```'), token))
+      act(() => { expect(result.current.actions.attachExamplePatch(exampleFix('```diff\n-a\n+b\n```'), token)).toBe('applied') })
 
       const updated = result.current.model.result?.lineComments[0]
       expect(updated?.body).toBe(
@@ -605,7 +633,7 @@ describe('useReviewController', () => {
       const token = result.current.model.pendingChatMessage?.token ?? ''
       act(() => result.current.actions.editCommentHandlers.onEditComment(0, 'Rewritten.'))
 
-      act(() => result.current.actions.attachExamplePatch(exampleFix('```diff\n-a\n+b\n```'), token))
+      expect(result.current.actions.attachExamplePatch(exampleFix('```diff\n-a\n+b\n```'), token)).toBe('stale')
 
       expect(result.current.model.result?.lineComments[0].body).toBe('Rewritten.')
     })
@@ -615,10 +643,22 @@ describe('useReviewController', () => {
       act(() => result.current.actions.suggestFixComment(suggestedReview.lineComments[0]))
       const token = result.current.model.pendingChatMessage?.token ?? ''
 
-      act(() => result.current.actions.attachExamplePatch(exampleFix('```diff\n-a\n+b\n```'), 'fix-unknown'))
-      act(() => result.current.actions.attachExamplePatch(exampleFix(null), token))
+      expect(result.current.actions.attachExamplePatch(exampleFix('```diff\n-a\n+b\n```'), 'fix-unknown')).toBe('stale')
+      expect(result.current.actions.attachExamplePatch(exampleFix(null), token)).toBe('unavailable')
 
       expect(result.current.model.result?.lineComments[0].body).toBe(suggestedReview.lineComments[0].body)
+      expect(result.current.model.autosaveDirty).toBe(false)
+    })
+
+    it('does not attach a patch to a replacement draft with identical text', () => {
+      const { result } = loadSuggestedDraft()
+      act(() => result.current.actions.suggestFixComment(suggestedReview.lineComments[0]))
+      const token = result.current.model.pendingChatMessage!.token!
+      act(() => hostMessage({
+        type: 'draftLoaded', prKey: 'acme/widget#42', prState: 'DRAFT_PRESENT', reviewId: 'draft-2',
+        result: suggestedReview, diff, validationDiff: diff,
+      }))
+      expect(result.current.actions.attachExamplePatch(exampleFix('replacement'), token)).toBe('stale')
       expect(result.current.model.autosaveDirty).toBe(false)
     })
   })

@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button'
 import {
   formatActivityDuration,
   formatReviewActivityLabel,
+  incompleteChecks,
   limitedPass,
   type ReviewActivity,
   type ReviewActivityOutcome,
@@ -57,8 +58,8 @@ export function ReviewActivityLog({ activity, onCancel }: ReviewActivityLogProps
     0,
     (activity.endedAtMs ?? nowMs) - (activity.startedAtMs ?? nowMs),
   )
-  const limits = [...new Set(activity.entries.map(entry => limitedPass(entry.message)).filter(Boolean))]
-  const partial = activity.outcome === 'completed' && limits.length > 0
+  const limits = incompleteChecks(activity)
+  const partial = limits.length > 0
   const summary = partial ? `Partial review in ${formatActivityDuration(elapsedMs)}` : activitySummary(activity.outcome, elapsedMs)
   const running = activity.outcome === 'running'
   const currentEntry = activity.entries[activity.entries.length - 1]

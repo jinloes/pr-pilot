@@ -1,8 +1,9 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { I18nProvider } from '../../i18n/I18nProvider'
 import { ReviewPane } from './ReviewPane'
+import { MUTATION_WATCHDOG_MS } from './reviewControllerState'
 // Vitest collects only *.component.test.* files; this pulls the pure publish-body tests into the run.
 import './publishBody.test'
 import { diffWithFiles, hostMessage, installHost, loadDraftPresent, outgoingOf, pr } from './reviewPaneTestUtils'
@@ -17,6 +18,107 @@ describe('publish review body', () => {
     await user.click(screen.getByRole('button', { name: 'Submit review…' }))
     return screen.getByRole('alertdialog')
   }
+
+  it.each(['submit', 'save'])('restores the raw attempt after %s failure but requires fresh consent', async (failure) => {
+    const user = userEvent.setup()
+    const host = installHost()
+    render(<ReviewPane pr={pr} />)
+    const draft = { summary: 'Review.', verdict: 'APPROVE', lineComments: [] }
+    const key = { prKey: 'acme/widget#42' }
+    loadDraftPresent(draft, { diff: 'not a diff', validationDiff: 'not a diff', recoveryPending: failure === 'save' })
+    const dialog = await openPublish(user)
+    await user.click(within(dialog).getByRole('radio', { name: 'Request changes' }))
+    await user.type(within(dialog).getByRole('textbox'), ' Please revise. ')
+    await user.click(within(dialog).getByRole('checkbox'))
+    await user.click(within(dialog).getByRole('button', { name: 'Publish as Request changes' }))
+    if (failure === 'save') {
+      const saves = outgoingOf(host, 'saveDraft')
+      expect(saves).toHaveLength(1)
+      act(() => hostMessage({ type: 'draftSaveError', ...key, saveId: saves[0].saveId, message: 'Save failed' }))
+    } else {
+      act(() => hostMessage({ type: 'reviewSubmitError', ...key, message: 'Timed out' }))
+    }
+    const retry = await openPublish(user)
+    expect(within(retry).getByRole('radio', { name: 'Request changes' })).toBeChecked()
+    expect(within(retry).getByRole('textbox')).toHaveValue(' Please revise. ')
+    expect(within(retry).getByText(/Previous attempt restored/)).toBeVisible()
+    expect(within(retry).getByRole('checkbox')).not.toBeChecked()
+    expect(within(retry).getByRole('button', { name: 'Publish as Request changes' })).toBeDisabled()
+    expect(outgoingOf(host, 'submitReview')).toHaveLength(failure === 'save' ? 0 : 1)
+    await user.keyboard('{Escape}')
+    expect(within(await openPublish(user)).queryByText(/Previous attempt restored/)).not.toBeInTheDocument()
+  })
+
+  it('restores a deliberately empty body after timeout, but never across replacement or PR change', () => {
+    vi.useFakeTimers()
+    try {
+      const host = installHost()
+      const { rerender } = render(<ReviewPane pr={pr} />)
+      const diff = diffWithFiles(1)
+      const draft = { verdict: 'COMMENT', summary: 'Review.', lineComments: [
+        { file: 'src/file-0.ts', line: 1, type: 'note', body: 'Note.' },
+      ] }
+      loadDraftPresent(draft, { diff, validationDiff: diff })
+      const open = () => fireEvent.click(screen.getByRole('button', { name: 'Submit review…' }))
+      const body = () => screen.getByRole('textbox', { name: 'Review body' })
+      open()
+      expect(body()).not.toHaveValue('')
+      fireEvent.change(body(), { target: { value: '' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Publish as Comment' }))
+      act(() => { vi.advanceTimersByTime(MUTATION_WATCHDOG_MS) })
+      open()
+      expect(body()).toHaveValue('')
+      expect(outgoingOf(host, 'submitReview')).toHaveLength(1)
+      loadDraftPresent(draft, { diff, validationDiff: diff })
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+      open()
+      expect(body()).not.toHaveValue('')
+      fireEvent.change(body(), { target: { value: 'Private to this PR' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Publish as Comment' }))
+      act(() => hostMessage({ type: 'reviewSubmitError', message: 'Retry' }))
+      rerender(<ReviewPane pr={{ ...pr, number: 43 }} />)
+      loadDraftPresent(draft, { prKey: 'acme/widget#43', diff, validationDiff: diff })
+      open()
+      expect(body()).not.toHaveValue('Private to this PR')
+      expect(screen.queryByText(/Previous attempt restored/)).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it.each([320, 1100])('repeats only current incomplete checks in the accessible publish description at %i', async (width) => {
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(width)
+    const user = userEvent.setup()
+    const host = installHost()
+    render(<ReviewPane pr={pr} />)
+    const diff = width === 320 ? 'not a diff' : diffWithFiles(1)
+    const draft = { summary: 'Review.', verdict: 'APPROVE', lineComments: [] }
+    const key = { prKey: 'acme/widget#42' }
+    act(() => {
+      for (const message of ['Hygiene pass failed; continuing', 'Hygiene pass failed; retry', 'Final validation failed; skipped']) {
+        hostMessage({ type: 'reviewGenerating', ...key, message })
+      }
+      hostMessage({ type: 'reviewResult', ...key, result: draft, diff, validationDiff: diff })
+    })
+    await waitFor(() => expect(outgoingOf(host, 'saveDraft')).toHaveLength(1))
+    act(() => hostMessage({ type: 'draftSaved', ...key, saveId: outgoingOf(host, 'saveDraft')[0].saveId, reviewId: 'draft-2', commentsDropped: false }))
+    const dialog = await openPublish(user)
+    expect(dialog).toHaveAccessibleDescription(/pending GitHub review.*Incomplete checks: Hygiene, Final validation\./)
+    expect(within(dialog).getByText(/^Incomplete checks:/)).toBeVisible()
+    if (width === 320) {
+      expect(within(dialog).getByRole('checkbox')).not.toBeChecked()
+      await user.click(within(dialog).getByRole('checkbox'))
+    } else {
+      expect(within(dialog).queryByRole('checkbox')).not.toBeInTheDocument()
+    }
+    await user.click(within(dialog).getByRole('button', { name: 'Publish as Approve' }))
+    expect(outgoingOf(host, 'submitReview')).toEqual([expect.objectContaining({ comment: '' })])
+    act(() => hostMessage({ type: 'reviewSubmitted', ...key }))
+    loadDraftPresent(draft, { diff, validationDiff: diff })
+    const next = await openPublish(user)
+    expect(within(next).queryByText(/^Incomplete checks:/)).not.toBeInTheDocument()
+    expect(within(next).queryByText(/Previous attempt restored/)).not.toBeInTheDocument()
+  })
 
   it('prefills a comment count instead of the summary and publishes the edited text', async () => {
     const user = userEvent.setup()

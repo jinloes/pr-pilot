@@ -1,4 +1,4 @@
-import { forwardRef, useImperativeHandle, useState } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useState } from 'react'
 import { ChevronDown, ChevronUp, ExternalLink, MessageSquare } from 'lucide-react'
 import { sendToHost, type PR, type ReviewResult } from '../../bridge/types'
 import { Button } from '@/components/ui/button'
@@ -18,6 +18,8 @@ import { LiveStatus } from '../a11y/LiveStatus'
 import { AccessibleResizer } from '../layout/AccessibleResizer'
 import { chatHeightBounds } from './chatHeight'
 import { ReviewActivityLog } from './ReviewActivityLog'
+import { incompleteChecks } from './reviewActivity'
+import { prKey } from './reviewControllerState'
 import { PaneContent } from './ReviewContent'
 import { ReviewFooter } from './ReviewFooter'
 import { ReviewOverrides } from './ReviewOverrides'
@@ -58,6 +60,11 @@ export const ReviewPane = forwardRef<ReviewPaneHandle, Props>(function ReviewPan
 ) {
   const { model, actions, refs } = useReviewController({ pr, onDirtyStateChange })
   const [maintenanceVisible, setMaintenanceVisible] = useState(false)
+  const [attempt, setAttempt] = useState<{ key: string; verdict: ReviewResult['verdict']; body: string } | null>(null)
+  const draftKey = pr && DRAFT_STATES.has(model.state.kind) ? `${prKey(pr)}:${model.draftIdentity.id}` : null
+  useEffect(() => {
+    if (attempt && attempt.key !== draftKey) setAttempt(null)
+  }, [attempt, draftKey])
 
   useImperativeHandle(
     ref,
@@ -350,7 +357,10 @@ export const ReviewPane = forwardRef<ReviewPaneHandle, Props>(function ReviewPan
           <div
             data-testid="chat-panel"
             className="flex min-h-0 shrink-0 flex-col border-t border-border overflow-hidden"
-            style={{ height: model.chatVisible ? model.renderedChatHeight : 0 }}
+            style={{
+              height: model.chatVisible ? model.renderedChatHeight : 0,
+              minHeight: model.chatVisible ? 'min(4.5rem, 30vh)' : 0,
+            }}
           >
             {model.chatVisible && model.chatHasContent && (
               <AccessibleResizer
@@ -381,13 +391,20 @@ export const ReviewPane = forwardRef<ReviewPaneHandle, Props>(function ReviewPan
         )}
 
         <ReviewFooter
+          key={draftKey}
+          retry={attempt?.key === draftKey ? attempt : null}
+          onCancelPublish={() => setAttempt(null)}
+          incompleteChecks={model.draftIdentity.generated ? incompleteChecks(model.activity) : []}
           state={model.state}
           saving={model.saving}
           autosaveDirty={model.autosaveDirty}
           submitting={model.submitting}
           deleting={model.deleting}
           onSave={actions.save}
-          onSubmit={actions.submit}
+          onSubmit={(verdict, body) => {
+            if (draftKey) setAttempt({ key: draftKey, verdict, body })
+            actions.submit(verdict, body.trim())
+          }}
           onRegenerate={actions.generate}
           onDelete={actions.deleteDraft}
           onRunQualityCheck={actions.runQualityCheck}
