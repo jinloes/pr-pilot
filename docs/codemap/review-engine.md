@@ -90,7 +90,8 @@ guidance.
   Copilot, and Antigravity adapters.
 - `review/ReviewStageReplay.java` - Replays frozen primary-pass JSON into `ReviewPipelineService`
   either deterministically from recorded stage fixtures or with live downstream stages for
-  `review-benchmark`'s `stageEval` harness (`ReviewStageReplayTest`).
+  `review-benchmark`'s `stageEval` harness (`ReviewStageReplayTest`). `measureReview` instruments
+  recorded or live primary and downstream calls for paired trials.
 - `review/ReviewPipelineFindings.java` - Post-validation bookkeeping: caps non-`"issue"` hygiene
   suggestions (`capHygieneSuggestions`), restores the hygiene and rule findings validation dropped,
   reports dropped findings and why when asked, and strips reviewer labels no candidate earned from

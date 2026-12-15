@@ -1,0 +1,13 @@
+name: partial-batch-success
+description: A successful batch envelope conceals individual item failures.
+trigger: >-
+  Changes to bulk APIs, per-item status handling, partial acknowledgements, checkpointing,
+  allSettled results, or retries of grouped writes.
+prompt: |
+  Verify the actual batch contract. Can the operation return normally with one accepted
+  and one rejected or missing item? Trace both through aggregation, retries and the
+  receiving caller. Report a correctness issue only for a concrete false all-success,
+  skipped retry, lost item or duplicate effect. Cite the changed mapping, per-item
+  contract and consequence. Do not assume a short response means failure, require
+  atomicity for best-effort work, or flag atomic APIs, explicit partial results handled
+  by callers, or documented independent delivery. Prefer recovery for failed items only.

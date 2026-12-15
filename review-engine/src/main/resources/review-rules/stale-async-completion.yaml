@@ -1,0 +1,13 @@
+name: stale-async-completion
+description: A superseded operation overwrites newer state.
+trigger: >-
+  Changed asynchronous loads, refreshes, callbacks or background jobs publish results,
+  errors or cleanup to shared state that another request can replace.
+prompt: |
+  Test whether an old completion can still write after its owner changes. Establish a
+  reachable order: start A, supersede with B, publish B, then complete A. Include error
+  and finally paths that clear B's busy flag or result. Check repeated keys (A-B-A)
+  when two generations for the same key can differ. Cite the overlapping entry points,
+  shared destination, changed write and observable wrong value. Anchor one correctness
+  issue at the changed cause. Do not report serialized execution, independent targets,
+  effective generation guards, guaranteed suppression, or intended completion ordering.

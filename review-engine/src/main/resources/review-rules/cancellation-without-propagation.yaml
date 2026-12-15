@@ -1,0 +1,13 @@
+name: cancellation-without-propagation
+description: Cancellation returns control but leaves an observable forbidden side effect.
+trigger: >-
+  Changes to stop, dispose, timeout, interrupt, abort or cancellation handling around
+  child tasks, streams, queued callbacks, background jobs or writes.
+prompt: |
+  Establish what cancellation promises and where it can still take effect. Trace a
+  reachable stop before commit through child ownership, token propagation, catches
+  and cleanup to a specific later write, notification or leaked resource. Cite the
+  changed cause, order and violated guarantee in a correctness issue. Distinguish
+  cancelling the wait from cancelling the work. Do not flag intentionally detached
+  or shared work, already committed operations, harmless computation, or effective
+  suppression at the final side effect. Do not recommend cancelling other owners' work.

@@ -95,7 +95,8 @@ Full semantics of the persisted settings summarized in
   symbolic links inside the folder, files over 32 KB, and non-UTF-8 files, and keeps at most 50
   files sorted by path. Structured YAML rules (`name`, `description`, `trigger`, `prompt`) are
   selected by one trigger-matching call; every other file is always selected. `ReviewRulesPass`
-  applies each selected rule in its own read-only agent (3 at a time, at most 25 per review) and
+  batches up to three structured rules per read-only agent (unstructured rules run alone,
+  three concurrent agents, at most 25 selected rules applied per review) and
   merges the findings into the candidate; rules never enter the repository guidance. Unreadable or
   relative paths add nothing. It is carried on
   `GenerateReviewParams.rulesDirectory` / `PRReviewRequest.rulesDirectory`.

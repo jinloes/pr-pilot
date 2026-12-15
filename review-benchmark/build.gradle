@@ -79,7 +79,20 @@ tasks.register('stageEval', JavaExec) {
     description = 'Evaluates review pipeline stages against the bundled golden corpus.'
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'com.jinloes.prpilot.benchmark.StageEvalRunner'
+    systemProperty 'prpilot.review.reportDropped', 'true'
     workingDir = rootProject.projectDir
     standardInput = System.in
     systemProperty 'org.slf4j.simpleLogger.defaultLogLevel', 'warn'
+}
+
+// Materialize the classpath once; comparison workers isolate prompt snapshots in separate JVMs.
+tasks.register('comparisonClasspath') {
+    dependsOn classes, ':review-engine:jar', ':github-engine:jar', ':core:jar'
+    def runtime = sourceSets.main.runtimeClasspath
+    def destination = layout.buildDirectory.file('comparison/classpath.txt')
+    doLast {
+        def file = destination.get().asFile
+        file.parentFile.mkdirs()
+        file.text = runtime.asPath
+    }
 }

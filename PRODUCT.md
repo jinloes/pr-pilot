@@ -45,6 +45,7 @@ future work. **Under consideration** means a hypothesis, not a commitment.
 | --- | --- | --- | --- |
 | PR discovery and notifications | Beta | Both | Setup checks include the selected provider before loading the list. |
 | AI review, repository guidance and custom rules | Beta | Both | Requires a configured provider. Diff budgets and rule limits can exclude work. |
+| Behavioral review rules | Beta | Both | Triggered checks cover superseded results, partial batches, field presence, cancellation and existing consumers. They depend on available contract and caller evidence. |
 | Activity and incomplete-check warnings | Beta | Both | Warnings reflect reported failures and skips, not proof that every line was inspected. |
 | PR chat and Verify | Beta | Both | Verify uses a fresh session with the configured provider, not a different model by default. |
 | Draft editing, recovery and submission | Beta | Both | GitHub holds pending reviews. Recheck anchors after new commits. |
@@ -71,6 +72,11 @@ scorecard. It should not resolve conversations on a reviewer's behalf.
 
 Evaluate time from opening a PR to a considered review alongside missed defects on known
 benchmark cases. Faster reviews are not an improvement if important defects are missed.
+Use [paired stage evaluations](docs/architecture/review-benchmarks.md#layered-provider-canary-and-stage-isolated-golden-evals)
+to check that a defect is caught without flagging its corrected or intentional counterpart.
+Recorded replay checks the pipeline, not model accuracy.
+Prompt changes can be compared offline against a Git revision. Measuring model quality and
+latency requires explicitly opted-in provider runs, which may incur charges.
 Compare retained, edited and removed findings with explicit feedback. Removal alone is
 not evidence of a false positive. These are evaluation criteria, not reported usage data.
 

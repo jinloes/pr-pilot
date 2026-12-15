@@ -1,0 +1,13 @@
+name: absent-vs-explicit-value
+description: A partial update confuses omitted input with a deliberate clear or default.
+trigger: >-
+  Changes to PATCH, merge/upsert, settings updates, optional field mapping, default
+  coercion, presence checks or field masks.
+prompt: |
+  Start with a non-default stored value. Compare omission with supported explicit inputs
+  such as null, false, zero or empty text. Trace decoding and presence metadata through
+  the changed mapping to the write. Confirm which states the protocol can distinguish
+  and which must preserve, clear or replace. Report one correctness issue at the changed
+  cause with a concrete request, expected and actual persisted values and cited contract.
+  Skip full replacement, intentional equivalence, rejected inputs and cases where masks
+  or downstream merge logic preserve the distinction.

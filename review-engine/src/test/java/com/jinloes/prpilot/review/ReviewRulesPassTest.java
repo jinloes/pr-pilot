@@ -447,6 +447,17 @@ class ReviewRulesPassTest {
     @Nested
     class Authority {
         @Test
+        void completedStagesWakeBeforeLongCancellationPoll() throws Exception {
+            provider.ruleSelectionCompletions.add(
+                    JSON.writeValueAsString(Map.of("triggered", List.of("gated"))));
+            run(
+                    new ReviewRulesPass(provider, provider::checkCancelled, 5000, 30000),
+                    List.of(GATED));
+            assertThat(ruleNamesCalled()).containsExactly("gated");
+            assertThat(statuses).noneMatch(s -> s.contains("limit; skipped"));
+        }
+
+        @Test
         void checksAuthorityBeforeSelectionAndBeforeEachAgent() throws Exception {
             provider.ruleSelectionCompletions.add("{\"triggered\":[\"gated\"]}");
             List<String> order = new CopyOnWriteArrayList<>();
