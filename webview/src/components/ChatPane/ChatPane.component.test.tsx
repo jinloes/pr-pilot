@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi, type Mock } from 'vitest'
 import type { ExampleFixResult, VerifyResult } from './structuredResult'
@@ -20,6 +20,23 @@ const pr: PR = {
 }
 
 describe('ChatPane', () => {
+  it.each([{ isComposing: true }, { keyCode: 229 }])('leaves Enter to the input method during conversion %j', (native) => {
+    const cefQuery = vi.fn()
+    Object.assign(window, { cefQuery })
+    render(<ChatPane pr={pr} selectedContext="selected code" />)
+    const input = screen.getByRole('textbox')
+    fireEvent.compositionStart(input)
+    fireEvent.change(input, { target: { value: 'draft' } })
+    expect(fireEvent.keyDown(input, { key: 'Enter', ...native })).toBe(true)
+    expect(input).toHaveValue('draft')
+    fireEvent.compositionEnd(input)
+    expect(fireEvent.keyDown(input, { key: 'Enter', shiftKey: true })).toBe(true)
+    expect(cefQuery).not.toHaveBeenCalled()
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(cefQuery).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(cefQuery.mock.calls[0][0].request)).toMatchObject({ question: 'draft', context: 'selected code' })
+  })
+
   it('keeps an empty flexible message region so the composer can remain bottom-aligned', () => {
     render(<ChatPane pr={pr} />)
 
@@ -284,10 +301,11 @@ describe('ChatPane', () => {
     })
   }
 
-  type ApplyVerifyMock = Mock<(result: VerifyResult, token: string) => void>
+  type Outcome = 'applied' | 'stale' | 'unavailable'
+  type ApplyVerifyMock = Mock<(result: VerifyResult, token: string) => Outcome>
 
   function newApplyMock(): ApplyVerifyMock {
-    return vi.fn<(result: VerifyResult, token: string) => void>()
+    return vi.fn<(result: VerifyResult, token: string) => Outcome>().mockReturnValue('applied')
   }
 
   async function renderWithPendingVerify(token: string, onApplyVerifyAction: ApplyVerifyMock) {
@@ -302,6 +320,16 @@ describe('ChatPane', () => {
     await screen.findByText('Verify this comment')
     return view
   }
+
+  it('explains a stale verification without claiming success or allowing reapplication', async () => {
+    await renderWithPendingVerify('verify-old', newApplyMock().mockReturnValue('stale'))
+    pushHostMessage({ type: 'chatResponse', response: verifyJson() })
+    const button = await screen.findByRole('button', { name: 'Delete this comment' })
+    fireEvent.click(button)
+    expect(screen.getByText(/Comment changed or was removed/)).toHaveAttribute('role', 'status')
+    expect(button).toBeDisabled()
+    expect(screen.queryByText('Applied')).not.toBeInTheDocument()
+  })
 
   it('applies a delete verdict to the comment the verification was requested for', async () => {
     const onApplyVerifyAction = newApplyMock()
@@ -386,7 +414,7 @@ describe('ChatPane', () => {
     })
   }
 
-  async function renderWithPendingFix(token: string | undefined, onAttach = vi.fn<(result: ExampleFixResult, token: string) => void>()) {
+  async function renderWithPendingFix(token: string | undefined, onAttach = vi.fn<(result: ExampleFixResult, token: string) => Outcome>().mockReturnValue('applied')) {
     Object.assign(window, { cefQuery: vi.fn() })
     render(
       <ChatPane
@@ -398,6 +426,19 @@ describe('ChatPane', () => {
     await screen.findByText('Suggest a fix')
     return onAttach
   }
+
+  it('allows retry after a temporary patch rejection', async () => {
+    const attach = await renderWithPendingFix('fix-retry')
+    attach.mockReturnValueOnce('unavailable')
+    pushHostMessage({ type: 'chatResponse', response: fixJson('```diff\n-a\n+b\n```') })
+    const button = await screen.findByRole('button', { name: 'Add patch to comment' })
+    fireEvent.click(button)
+    expect(screen.getByText(/Could not update the draft/)).toBeVisible()
+    expect(screen.queryByText('Added to comment')).not.toBeInTheDocument()
+    fireEvent.click(button)
+    expect(screen.getByText('Added to comment')).toBeDisabled()
+    expect(screen.queryByText(/Could not update the draft/)).not.toBeInTheDocument()
+  })
 
   it('attaches an example patch to the comment Suggest fix was requested for, once', async () => {
     const onAttach = await renderWithPendingFix('fix-1')

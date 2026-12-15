@@ -24,6 +24,7 @@ import {
   prKey,
   summarizeDiffPreflight,
   type ChatSelection,
+  type DraftActionOutcome,
   type PendingChatMessage,
   type InFlightSave,
   type PendingAutosave,
@@ -50,7 +51,8 @@ export function useReviewController({
   pr,
   onDirtyStateChange,
 }: UseReviewControllerProps): ReviewController {
-  const [state, dispatch] = useReducer(reviewReducer, initialPaneState)
+  const [state, dispatchReview] = useReducer(reviewReducer, initialPaneState)
+  const [draftIdentity, setDraftIdentity] = useState({ id: 0, generated: false })
   const [activity, setReviewActivity] = useState<ReviewActivity>(emptyReviewActivity)
   const [focusAreasOverride, setFocusAreasOverride] = useState('')
   const [customInstructionsOverride, setCustomInstructionsOverride] = useState('')
@@ -92,6 +94,15 @@ export function useReviewController({
   const reviewBodyRef = useRef<HTMLDivElement>(null)
   const chatDragRef = useRef<{ startY: number; startHeight: number } | null>(null)
   const chatTargetsRef = useRef<Map<string, LineComment>>(new Map())
+  // A save can change the GitHub ID without replacing the local draft. A load can do the reverse.
+  const dispatch = useCallback((event: Parameters<typeof reviewReducer>[1]) => {
+    if (event.type === 'reset' || event.type === 'draftLoaded' || event.type === 'reviewResult'
+      || event.type === 'draftDeleted' || event.type === 'reviewSubmitted') {
+      chatTargetsRef.current.clear()
+      setDraftIdentity(previous => ({ id: previous.id + 1, generated: event.type === 'reviewResult' }))
+    }
+    dispatchReview(event)
+  }, [])
   const pendingSubmitRef = useRef<{ verdict: Verdict; comment: string } | null>(null)
   const submitInFlightRef = useRef(false)
   const currentPrRef = useRef(pr)
@@ -174,7 +185,7 @@ export function useReviewController({
       autosaveTimerRef.current = null
     }
     clearAllWatchdogs()
-  }, [pr, clearAllWatchdogs, setSavedSnapshot])
+  }, [pr, clearAllWatchdogs, setSavedSnapshot, dispatch])
 
   useReviewHostMessages({
     currentPrRef,
@@ -522,27 +533,34 @@ export function useReviewController({
     })
   }
 
-  function handleApplyVerifyAction(verify: VerifyResult, token: string) {
+  function chatActionTarget(token: string) {
     const target = chatTargetsRef.current.get(token)
-    if (!target || !result) return
-
+    if (!target) return 'stale'
+    if (!result || (state.kind !== 'draftPresent' && state.kind !== 'reviewUnsaved' && state.kind !== 'deleteError')) {
+      return 'unavailable'
+    }
     const index = resolveVerifyTarget(result.lineComments, target)
-    if (index < 0) return
+    return index < 0 ? 'stale' : { index, comment: result.lineComments[index] }
+  }
 
+  function handleApplyVerifyAction(verify: VerifyResult, token: string): DraftActionOutcome {
+    const target = chatActionTarget(token)
+    if (typeof target === 'string') return target
+    const { index, comment } = target
     if (verify.action === 'delete') {
-      const inlineIndex = partition.adjusted.indexOf(result.lineComments[index])
+      const inlineIndex = partition.adjusted.indexOf(comment)
       updateAtOriginal(index, () => null)
       if (inlineIndex >= 0) {
         setFocusedCommentIdx((focusedIndex) =>
           focusedIndexAfterCommentDeletion(focusedIndex, inlineIndex, partition.adjusted.length),
         )
       }
-      return
+      return 'applied'
     }
     const replacement = verify.replacementComment?.trim()
-    if (verify.action === 'revise' && replacement) {
-      updateAtOriginal(index, (comment) => withoutSuggestion({ ...comment, body: replacement }))
-    }
+    if (verify.action !== 'revise' || !replacement || replacement === comment.body) return 'unavailable'
+    updateAtOriginal(index, (current) => withoutSuggestion({ ...current, body: replacement }))
+    return 'applied'
   }
 
   function handleSuggestFixComment(comment: LineComment) {
@@ -565,16 +583,14 @@ export function useReviewController({
     })
   }
 
-  function handleAttachExamplePatch(fix: ExampleFixResult, token: string) {
-    const target = chatTargetsRef.current.get(token)
-    if (!target || !result || !fix.examplePatch) return
-
-    const index = resolveVerifyTarget(result.lineComments, target)
-    if (index < 0) return
-
-    const body = withAttachedPatch(result.lineComments[index].body, fix.examplePatch)
-    if (body === null) return
-    updateAtOriginal(index, (comment) => ({ ...comment, body }))
+  function handleAttachExamplePatch(fix: ExampleFixResult, token: string): DraftActionOutcome {
+    const target = chatActionTarget(token)
+    if (typeof target === 'string') return target
+    if (!fix.examplePatch) return 'unavailable'
+    const body = withAttachedPatch(target.comment.body, fix.examplePatch)
+    if (body === null || body === target.comment.body) return 'unavailable'
+    updateAtOriginal(target.index, (comment) => ({ ...comment, body }))
+    return 'applied'
   }
 
   function applyQualityRepair(action: ReviewQualityAction) {
@@ -634,6 +650,7 @@ export function useReviewController({
       pr,
       state,
       activity,
+      draftIdentity,
       result,
       diff,
       validationDiff,

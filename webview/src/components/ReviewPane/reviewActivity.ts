@@ -78,6 +78,8 @@ export function finishReviewActivity(
   message: string,
   nowMs: number,
 ): ReviewActivity {
+  // A replacement result without a new running timeline cannot inherit the last run's checks.
+  if (current.outcome === 'completed' && outcome === 'completed') return emptyReviewActivity()
   if (current.outcome !== 'running') return current
 
   const normalized = normalizeMessage(message)
@@ -102,6 +104,11 @@ export function limitedPass(message: string): string | undefined {
   if (message.startsWith('Rule phase hit the ') || /^Skipped \d+ rules over the /.test(message)
     || (message.startsWith('Rule ') && message.endsWith(' failed; continuing'))) return 'Review rules'
   return undefined
+}
+
+export function incompleteChecks(activity: ReviewActivity): string[] {
+  if (activity.outcome !== 'completed') return []
+  return [...new Set(activity.entries.map(entry => limitedPass(entry.message)).filter(label => label !== undefined))]
 }
 
 export function formatReviewActivityLabel(message: string): string {

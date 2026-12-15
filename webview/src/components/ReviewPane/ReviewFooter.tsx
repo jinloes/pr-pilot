@@ -36,14 +36,20 @@ import type { PaneState, Verdict } from './reviewState'
 /** Matches the app's narrow layout breakpoint (`sm`). */
 const NARROW_FOOTER_MAX_WIDTH = 640
 
-interface ReviewFooterProps {
+interface PublishProps {
+  retry?: { verdict: Verdict; body: string } | null
+  onCancelPublish?: () => void
+  onSubmit: (verdict: Verdict, body: string) => void
+  incompleteChecks?: string[]
+}
+
+interface ReviewFooterProps extends PublishProps {
   state: PaneState
   saving: boolean
   autosaveDirty: boolean
   submitting: boolean
   deleting: boolean
   onSave: () => void
-  onSubmit: (verdict: Verdict, comment?: string) => void
   onRegenerate: () => void
   onDelete: () => void
   onRunQualityCheck: () => void
@@ -125,6 +131,9 @@ export function ReviewFooter({
   deleting,
   onSave,
   onSubmit,
+  onCancelPublish,
+  retry,
+  incompleteChecks,
   onRegenerate,
   onDelete,
   onRunQualityCheck,
@@ -145,6 +154,9 @@ export function ReviewFooter({
   const importedFromGitHub = state.kind === 'draftPresent' && state.importedFromGitHub
   const submitProps = {
     onSubmit,
+    onCancelPublish,
+    retry,
+    incompleteChecks,
     submitting,
     inlineCommentCount,
     publishSections,
@@ -474,6 +486,9 @@ function PublishedAlsoRegion({
 function SubmitReviewButton({
   verdict,
   onSubmit,
+  onCancelPublish,
+  retry,
+  incompleteChecks = [],
   submitting,
   disabled,
   inlineCommentCount,
@@ -483,9 +498,8 @@ function SubmitReviewButton({
   qualityReport,
   diffUnavailable,
   compact = false,
-}: {
+}: PublishProps & {
   verdict: Verdict
-  onSubmit: (verdict: Verdict, comment?: string) => void
   submitting: boolean
   disabled: boolean
   /** Narrow footer: the label may truncate so the row never overflows onto neighbouring controls. */
@@ -498,6 +512,9 @@ function SubmitReviewButton({
   diffUnavailable: boolean
 }) {
   const [open, setOpen] = useState(false)
+  const descriptionId = useId()
+  const warningId = useId()
+  const partial = incompleteChecks.length > 0
   const [selectedVerdict, setSelectedVerdict] = useState<Verdict>(verdict)
   const [comment, setComment] = useState('')
   const [risksAcknowledged, setRisksAcknowledged] = useState(false)
@@ -512,8 +529,9 @@ function SubmitReviewButton({
   useEffect(() => setRisksAcknowledged(false), [riskKey, diffUnavailable, open])
 
   function openDialog() {
-    setSelectedVerdict(verdict)
-    setComment(defaultReviewBody(publishSections.inlineCount))
+    setSelectedVerdict(retry?.verdict ?? verdict)
+    setComment(retry?.body ?? defaultReviewBody(publishSections.inlineCount))
+    setRisksAcknowledged(false)
     setOpen(true)
   }
 
@@ -537,19 +555,37 @@ function SubmitReviewButton({
           ? <span className="truncate">{submitting ? 'Submitting…' : 'Submit review…'}</span>
           : submitting ? 'Submitting…' : 'Submit review…'}
       </Button>
-      <AlertDialog open={open} onOpenChange={(nextOpen) => !nextOpen && closeDialog()}>
-        <AlertDialogContent className="flex flex-col gap-0 overflow-hidden p-0">
-          <AlertDialogHeader className="shrink-0 px-4 pt-4 pb-2 sm:px-6 sm:pt-5 sm:pb-3">
-            <AlertDialogTitle>Publish review</AlertDialogTitle>
-            <AlertDialogDescription>
-              This will publish the pending GitHub review with {inlineCommentCount} inline
-              comment{inlineCommentCount === 1 ? '' : 's'}.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
+      <AlertDialog open={open} onOpenChange={(nextOpen) => {
+        if (!nextOpen) {
+          onCancelPublish?.()
+          closeDialog()
+        }
+      }}>
+        <AlertDialogContent
+          aria-describedby={partial ? `${descriptionId} ${warningId}` : descriptionId}
+          className="flex flex-col gap-0 overflow-hidden p-0 [overflow-wrap:anywhere]"
+        >
           <div
             data-testid="publish-dialog-body"
-            className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-2 sm:px-6"
+            className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 pt-4 pb-2 sm:px-6 sm:pt-5"
           >
+            <AlertDialogHeader className="sm:pb-1">
+              <AlertDialogTitle>Publish review</AlertDialogTitle>
+              <AlertDialogDescription id={descriptionId}>
+                This will publish the pending GitHub review with {inlineCommentCount} inline
+                comment{inlineCommentCount === 1 ? '' : 's'}.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            {retry && (
+              <p className="text-sm break-words">
+                Previous attempt restored. Check GitHub before retrying if the outcome is uncertain.
+              </p>
+            )}
+            {partial && (
+              <p id={warningId} className="text-sm break-words text-status-suggestion">
+                Incomplete checks: {incompleteChecks.join(', ')}. Review these areas manually before publishing.
+              </p>
+            )}
             <div className="flex flex-col gap-1.5">
               <p id="publish-verdict-label" className="text-sm font-medium">Verdict</p>
               <div role="radiogroup" aria-labelledby="publish-verdict-label" className="flex flex-col gap-1">
@@ -616,17 +652,16 @@ function SubmitReviewButton({
           </div>
           <AlertDialogFooter className="shrink-0 border-t border-border bg-background px-4 py-3 sm:px-6">
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
+            <Button
+              className="h-auto min-h-9 min-w-0 whitespace-normal py-1"
               disabled={submitting || disabled || (riskCount > 0 && !risksAcknowledged)}
               onClick={() => {
-                const chosen = selectedVerdict
-                const body = comment.trim()
                 closeDialog()
-                onSubmit(chosen, body)
+                onSubmit(selectedVerdict, comment)
               }}
             >
               Publish as {VERDICT_LABELS[selectedVerdict]}
-            </AlertDialogAction>
+            </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

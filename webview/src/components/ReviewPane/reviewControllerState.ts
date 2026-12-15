@@ -53,6 +53,7 @@ export interface ReviewViewModel {
   pr: PR | null
   state: PaneState
   activity: ReviewActivity
+  draftIdentity: { id: number; generated: boolean }
   result: ReviewResult | null
   diff: string
   validationDiff: string
@@ -127,8 +128,8 @@ export interface ReviewActions {
   submit: (verdict: Verdict, comment?: string) => void
   verifyComment: (comment: LineComment) => void
   suggestFixComment: (comment: LineComment) => void
-  applyVerifyAction: (verify: VerifyResult, token: string) => void
-  attachExamplePatch: (fix: ExampleFixResult, token: string) => void
+  applyVerifyAction: (verify: VerifyResult, token: string) => DraftActionOutcome
+  attachExamplePatch: (fix: ExampleFixResult, token: string) => DraftActionOutcome
   editCommentHandlers: {
     onEditComment: (index: number, body: string) => void
     onDeleteComment: (index: number) => void
@@ -167,6 +168,8 @@ export interface ReviewRefs {
   paneRef: RefObject<HTMLDivElement | null>
   reviewBodyRef: RefObject<HTMLDivElement | null>
 }
+
+export type DraftActionOutcome = 'applied' | 'stale' | 'unavailable'
 
 export interface ReviewController {
   model: ReviewViewModel
