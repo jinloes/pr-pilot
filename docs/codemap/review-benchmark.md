@@ -44,7 +44,8 @@ pipeline stages. It is not shipped with either host.
   setup, and anchored `ReviewResult` validation (`ProviderCanaryTest`).
 - `benchmark/PromptTrial.java` - Single-snapshot review worker, matching and rule attribution.
   `scripts/compare-prompts.mjs` compiles isolated engines and runs mutations and providers; `prompt-cases.mjs`
-  supplies synthetic pairs and `prompt-score.mjs` renders paired metrics and warnings.
+  supplies synthetic pairs (including catch narrowing, shared prompts, routing, reason coverage, grounded advice, permissions and
+  link binding in `full`) and `prompt-score.mjs` renders paired metrics and warnings.
 - `review/ContractTrial.java` - Benchmark-only worker in the engine package for direct access to
   production prompt builders. `scripts/prompt-contracts.mjs` loads revision-specific webview
   actions, selects cases, pairs trials and optionally captures local responses;
