@@ -73,6 +73,14 @@ describe('buildVerifyCommentPrompt', () => {
 
     expect(prompt.context).toContain('<diff_excerpt>')
     expect(prompt.context).toContain('Unavailable — the changed hunk for this comment could not be extracted')
+    expect(prompt.question).toContain('For "unclear", always use action "keep"')
+  })
+
+  it('distinguishes a missing target amid unrelated changes from a disproved claim', () => {
+    const prompt = buildVerifyCommentPrompt({ ...comment, file: 'src/missing.ts' }, diff)
+    expect(prompt.context).toContain('Unavailable')
+    expect(prompt.question).toContain('use "unclear" unless direct evidence disproves the claim')
+    expect(prompt.question).toContain('Unrelated changes and empty search results are not counterevidence')
   })
 })
 

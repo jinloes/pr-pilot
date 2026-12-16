@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { checkAssembly, contractCases, grade, markers } from './prompt-contract-cases.mjs'
+import { parseStructuredResult } from '../webview/src/components/ChatPane/structuredResult.ts'
+import { checkAssembly, contractCases, grade, gradeResponse, hasSourceEvidence, markers } from './prompt-contract-cases.mjs'
 
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 const encode = value => typeof value === 'string' ? value : JSON.stringify(value)
@@ -78,12 +79,22 @@ export function assess(cases, rows, live) {
   if (rows.length !== cases.length || rows.some((row, i) => row.id !== cases[i].input.id)) {
     throw new Error('Contract worker corpus mismatch')
   }
-  return rows.map(({ id, prompt, error, response, elapsedMs }, i) => {
+  return rows.map(({ id, prompt, error, response, elapsedMs, transport }, i) => {
     const { input } = cases[i]
     const assembly = checkAssembly(input, prompt)
-    const behavior = live && !error ? grade(cases[i], response) : null
+    const empty = live && (typeof response !== 'string' || !response.trim())
+    const providerError = error ? 'provider error' : empty ? 'empty reply' : null
+    const failure = live && !providerError ? gradeResponse(cases[i], response) : null
+    const checkCard = live && !providerError && ['verify', 'fix'].includes(input.family)
+    const card = checkCard ? parseStructuredResult(response) : null
+    const verification = input.family === 'verify' && card?.kind === 'verify'
+      ? { verdict: card.verdict, action: card.action, evidenceValid: hasSourceEvidence(input, card.evidence) } : undefined
     return { id, family: input.family, promptHash: digest(prompt), bytes: Buffer.byteLength(prompt),
-      assembly, behavior, error, elapsedMs, passed: !error && (live ? !behavior : !assembly.length) }
+      responseHash: live && typeof response === 'string' ? digest(response) : undefined,
+      transport, cardParsed: checkCard ? card?.kind === input.family : undefined, verification,
+      assembly, behavior: failure?.reason ?? null, error: providerError,
+      failureCategory: providerError ? 'provider' : failure?.category ?? (!live && assembly.length ? 'assembly' : null),
+      elapsedMs, passed: !providerError && (live ? !failure : !assembly.length) }
   })
 }
 
@@ -103,11 +114,42 @@ export function pairedResults(rounds) {
     gained: complete.filter(({ a, b }) => !a.passed && b.passed).map(({ a }) => a.id) }
 }
 
-export async function runContracts(v, snapshots, worker, temp) {
+function selectCases(v) {
   const all = contractCases()
   validateCases(all)
   const cases = all.filter(c => !v.family || v.family === c.input.family)
   if (!cases.length) throw new Error(`Unknown contract family: ${v.family}`)
+  if (!v.case) return cases
+  const ids = new Set(v.case)
+  if (ids.size !== v.case.length) throw new Error('Duplicate --case')
+  for (const id of ids) {
+    if (!cases.some(c => c.input.id === id)) throw new Error(`Unknown or excluded contract case: ${id}`)
+  }
+  return cases.filter(c => ids.has(c.input.id))
+}
+
+function openCapture(file, output) {
+  if (!path.isAbsolute(file) || /^[\\/]{2}/.test(file) || !/^[\w.-]+\.jsonl$/.test(path.basename(file))) {
+    throw new Error('Use an absolute local --capture-raw path ending in .jsonl')
+  }
+  const parent = fs.realpathSync.native(path.dirname(file))
+  if (parent.startsWith('\\\\')) throw new Error('Capture requires a local directory')
+  const root = fs.realpathSync.native(path.resolve(import.meta.dirname, '..'))
+  for (let dir = parent; ; dir = path.dirname(dir)) {
+    if (!path.relative(root, dir) || fs.existsSync(path.join(dir, '.git'))) {
+      throw new Error('Capture must be outside a Git repository')
+    }
+    if (dir === path.dirname(dir)) break
+  }
+  const target = path.join(parent, path.basename(file))
+  if (output && !path.relative(target, path.join(fs.realpathSync.native(path.dirname(output)), path.basename(output)))) {
+    throw new Error('Use separate --output and --capture-raw files')
+  }
+  return fs.openSync(target, 'wx', 0o600)
+}
+
+export async function runContracts(v, snapshots, worker, temp) {
+  const cases = selectCases(v)
   const inputs = {}
   const report = { suite: 'contracts', mode: v.live ? 'live' : 'offline', mutation: v.mutation,
     corpusHash: digest(cases), snapshots: {}, results: [], exitCode: 0 }
@@ -115,7 +157,24 @@ export async function runContracts(v, snapshots, worker, temp) {
     inputs[key] = await inputsFor(snapshot.action, cases)
     report.snapshots[key] = { revision: snapshot.revision, hash: snapshot.hash }
   }
-  for (const provider of v.providers) {
+  const capture = v['capture-raw'] ? openCapture(v['capture-raw'], v.output) : null
+  try {
+    for (const provider of v.providers) {
+      const rounds = runRounds(provider)
+      const paired = pairedResults(rounds)
+      report.results.push({ ...provider, effort: v.effort, rounds, paired })
+      if (paired.incomplete) report.exitCode = 2
+      else if (!v.live && (rounds.some(r => (v.mutation ? r.baseline : r.candidate).some(c => !c.passed))
+        || (v.mutation && !paired.lost.length))) {
+        report.exitCode = 1
+      }
+    }
+  } finally {
+    if (capture !== null) fs.closeSync(capture)
+  }
+  return report
+
+  function runRounds(provider) {
     const rounds = []
     for (let n = 0; n < v.repeat; n++) {
       const order = n % 2 ? ['candidate', 'baseline'] : ['baseline', 'candidate']
@@ -125,19 +184,20 @@ export async function runContracts(v, snapshots, worker, temp) {
         const file = path.join(temp, 'contracts.json')
         fs.writeFileSync(file, JSON.stringify({ ...provider, live: Boolean(v.live), effort: v.effort,
           rules, cases: inputs[key] }), { mode: 0o600 })
-        round[key] = assess(cases, worker(dir, file, 'com.jinloes.prpilot.review.ContractTrial'), v.live)
+        const rows = worker(dir, file, 'com.jinloes.prpilot.review.ContractTrial')
+        round[key] = assess(cases, rows, v.live)
+        if (capture !== null) {
+          for (const [i, { id, response }] of rows.entries()) {
+            const { promptHash, responseHash } = round[key][i]
+            fs.writeFileSync(capture, JSON.stringify({ ...provider, effort: v.effort, round: n + 1,
+              side: key, revision: snapshots[key].revision, id, promptHash, responseHash, response }) + '\n')
+          }
+        }
       }
       rounds.push(round)
     }
-    const paired = pairedResults(rounds)
-    report.results.push({ ...provider, effort: v.effort, rounds, paired })
-    if (paired.incomplete) report.exitCode = 2
-    else if (!v.live && (rounds.some(r => (v.mutation ? r.baseline : r.candidate).some(c => !c.passed))
-      || (v.mutation && !paired.lost.length))) {
-      report.exitCode = 1
-    }
+    return rounds
   }
-  return report
 }
 
 export function contractSummary(report) {
@@ -156,7 +216,7 @@ export function contractSummary(report) {
     for (const round of rounds) {
       for (const key of ['baseline', 'candidate']) {
         for (const row of round[key].filter(r => !r.passed)) {
-          lines.push(`- ${key} ${row.id}: ${[row.error, row.behavior, ...(report.mode === 'offline' ? row.assembly : [])].filter(Boolean).join('; ')}`)
+          lines.push(`- ${key} ${row.id} [${row.failureCategory}]: ${[row.error, row.behavior, ...(report.mode === 'offline' ? row.assembly : [])].filter(Boolean).join('; ')}`)
         }
       }
     }

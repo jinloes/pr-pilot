@@ -316,7 +316,14 @@ public final class ReviewChatPrompts {
         if (!coverage.scanComplete()) {
             list.append("Diff scan incomplete: at least ")
                     .append(coverage.omitted())
-                    .append(" changed file(s) were omitted; more may be missing.\n");
+                    .append(" changed file(s) were omitted; more may be missing.");
+            if (coverage.listed() > 0) {
+                list.append(" This count includes the ")
+                        .append(coverage.listed())
+                        .append(
+                                " path(s) marked not in the fetched diff above; do not count them twice.");
+            }
+            list.append('\n');
         } else if (coverage.unlisted() > 0) {
             list.append("(")
                     .append(coverage.unlisted())

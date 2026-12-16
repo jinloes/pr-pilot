@@ -14,6 +14,7 @@ from the repository root:
 node scripts/compare-prompts.mjs --baseline HEAD --candidate working-tree --suite quick
 node scripts/compare-prompts.mjs --suite contracts
 node scripts/compare-prompts.mjs --suite contracts --family verify
+node scripts/compare-prompts.mjs --suite contracts --case chat-partial --case fix-repair
 node scripts/compare-prompts.mjs --suite contracts --mutation remove-json-only
 node scripts/compare-prompts.mjs --suite focused --rule partial-batch-success --mutation disable-rule
 node scripts/compare-prompts.mjs --suite full --repeat 2 --output development.json
@@ -40,7 +41,7 @@ temporary variant, not HEAD. Besides `disable-rule`, use `remove-cache`, `remove
 `remove-counterexample`, `remove-intent` or `remove-dedup`. Frozen replay checks wiring and
 exact recorded bodies, **not** wording sensitivity, provider speed or real recall.
 
-Contracts cover 32 examples in 15 families: primary, recall, follow-up, batch, reconciliation,
+Contracts cover 34 examples in 15 families: primary, recall, follow-up, batch, reconciliation,
 supervisor, selection, rule, rules, hygiene, critique, diagnostic, chat, verify and fix.
 Offline runs check assembled instructions and evidence and exercise each grader against accepted
 and rejected answers. They do not measure model behavior. The builder inventory checks distinct
@@ -50,23 +51,69 @@ broken/fixed pair for each escaped defect in `scripts/prompt-contract-cases.mjs`
 deletion race), keep answers outside `input`, and map new builders in `scripts/prompt-contracts.mjs`.
 Offline contract mutations must lose at least one passing case or the check fails. Use
 `remove-index-anchor`, `remove-edit-check`, `remove-json-only`, `remove-chat-format`,
-`remove-scan-limit` or `remove-zero-drops`. Pipeline mutation losses remain advisory.
+`remove-scan-limit`, `remove-zero-drops`, `remove-omission-accounting`, `remove-unclear-keep` or
+`remove-missing-target`. The last three guard against double-counting named omissions, deleting
+an unclear draft and treating unrelated changes as counterevidence. Pipeline mutation losses
+remain advisory. `remove-missing-target` removes both clarification sentences but keeps the
+unclear/keep instruction. In mutation reports **baseline** is the intact working tree by default
+and **candidate** is the ablation. Check both snapshot and per-case prompt hashes before treating
+an ablation as a prior version.
+Repeat `--case ID` for exact contract IDs across families, in corpus order. Unknown, duplicate
+or family-excluded IDs stop the comparison before any provider call. All scorer controls still run.
 
 `--live` is local opt-in only (refused when `CI` is set). It sends synthetic inputs and prompts
 to the selected providers and consumes quota. Use explicit versioned IDs; the CLI rejects
 common aliases but cannot guarantee provider-side immutability. For example:
 
 ```sh
-node scripts/compare-prompts.mjs --suite contracts --family verify --live --provider copilot:MODEL --repeat 3
+node scripts/compare-prompts.mjs --suite contracts --case verify-missing --live --provider copilot:gpt-5.6-sol --effort medium --repeat 3
 ```
 
-Contracts use one completion per case per side per round (192 for the whole suite at three
-rounds per provider), not a full IDE chat session. They need no judge. Live passes measure
-replies separately from assembly. Rubrics check selected fields, anchors, evidence and card
-parsing; text heuristics and narrow example patches can miss errors or reject valid alternatives.
-Reports retain hashes, classifications and timings, not raw completions. Inspect paired losses
-and gains across repeated runs of unchanged revisions before calibrating any quality gate.
-No live threshold blocks CI.
+Contracts request one completion per case per side per round (204 for the whole suite at three
+rounds per provider), without a judge. Confirm the budget **before each live run**. They measure
+individual stages, not a full IDE session. Each runs against synthetic post-image files from the
+diff, not a Git checkout. `verify-missing` has an empty directory; `verify-unrelated-diff` has
+unrelated files but no target. Selection and supervisor are tool-free. Other probes use read-only
+tools without inherited MCP or host intelligence.
+Ordinary chat includes a completed prior exchange requesting JSON. Verify omits history and the
+generated review; Suggest fix models a first question with an active review. Claude and Antigravity
+use chat streaming and parsing for all three. Copilot uses the same SDK session and final-message
+selection without a UI delta callback. Unlike host defaults, the benchmark pins Copilot and Claude
+chat models; effort is requested only on Copilot. `transport` describes the path, not provider
+confirmation of the deployed model. Compare snapshot, corpus, harness and prompt hashes before
+attributing differences to prompts, especially across fixture changes.
+
+Live passes measure replies separately from assembly. `failureCategory` distinguishes formatting
+(e.g. fenced JSON), schema, semantic (e.g. wrong action or arithmetic), evidence and provider
+failures. An error or blank response excludes **both** sides of the pair; exit 2 means incomplete.
+`cardParsed` records webview acceptance separately: a renderable fenced object still violates a
+raw-JSON contract. For parseable Verify cards `verification` retains verdict and action enums
+and `evidenceValid` even on formatting failures. Evidence entries must reference an available
+fixture file and line range or symbol, not a missing path or search log. An empty list is allowed.
+This checks locations, not whether the model read them. Verify fixtures must supply complete
+single-hunk files beginning at line one. Review scoring checks raw fields
+before engine repairs. Prose citations may use either order (`price.py:3` or `line 3 of price.py`)
+or in-file ranges covering the anchor. A bare symbol is not a path-qualified evidence entry.
+Repair scoring recognizes a fenced replacement, function or single
+diff hunk, not arbitrary equivalent programs; it never executes an answer.
+
+Calibrate separately by provider, pinned model, effort and family. First run identical revisions
+with alternating order to measure flip rates, incomplete pairs and latency. Then compare a frozen
+candidate on the same cases and a separate set of unseen scenarios. Include all 15 families on
+Copilot, Claude and Antigravity; model variants via Copilot do not test the other transports.
+Inspect paired losses, gains and unsafe actions manually. Keep post-hoc rescoring separate from
+original results. Use independent scenarios, not repeated rounds, as the unit for uncertainty
+estimates. Set tolerances from the unchanged runs and validate them on known regressions and
+held-out controls before proposing any gate. No live threshold blocks CI.
+
+Reports contain hashes, classifications and timings, not completions. For local diagnosis only,
+add `--capture-raw ABSOLUTE_PATH.jsonl` to a live contract command. Choose a **new** file under an
+existing private, non-synced directory outside Git, separate from `--output`. The runner resolves
+the parent, rejects repository paths and opens exclusively (0600 on POSIX; use a private parent ACL
+on Windows). Each completed worker batch adds one JSON line per trial: provider/model, requested
+effort, round (1-based), side, revision, ID, hashes and final response, not prompts or tool logs.
+Treat answers as sensitive and untrusted. Never upload, commit or paste them into fixtures;
+derive synthetic controls instead and delete captures after diagnosis.
 
 For live **pipeline** comparisons supply `--provider copilot:MODEL`
 and `--judge JUDGE_MODEL` with explicit model IDs. Repeat `--provider` for a matrix (e.g.

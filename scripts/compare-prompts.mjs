@@ -18,6 +18,11 @@ const probes = {
   'remove-json-only': ['verify', action, /Return only valid JSON with exactly these fields:(?=\\n' \+\s*'\{"verdict")/],
   'remove-chat-format': ['fix', registry.replace('LocalReviewRules', 'ReviewChatPrompts'), 'For JSON-only requests return the object alone;'],
   'remove-scan-limit': ['chat', registry.replace('LocalReviewRules', 'ReviewChatPrompts'), 'Respect omissions and scan limits;'],
+  'remove-omission-accounting': ['chat', registry.replace('LocalReviewRules', 'ReviewChatPrompts'), 'This count includes the '],
+  'remove-unclear-keep': ['verify', action, 'For "unclear", always use action "keep"'],
+  'remove-missing-target': ['verify', action,
+    `      'If the target source is missing, use "unclear" unless direct evidence disproves the claim. ' +\n` +
+    `      'Unrelated changes and empty search results are not counterevidence. ' +\n`],
   'remove-edit-check': ['critique', `${PROMPTS_DIR}/output-contract.md`, 'otherwise omit the field, not the supported comment'],
   'remove-zero-drops': ['diagnostic', registry.replace('LocalReviewRules', 'ReviewCritiquePrompts'), 'Use [] for no drops.'],
 }
@@ -30,7 +35,7 @@ const git = (...args) => run('git', ['--no-pager', ...args]).trim()
 function harnessHash() {
   const files = git('ls-files', '--cached', '--others', '--exclude-standard', '--',
     'review-benchmark/src/main/java', 'scripts/compare-prompts.mjs', 'scripts/prompt-*.mjs',
-    'webview/src/components/ChatPane/structuredResult.ts').split('\n').sort()
+    'webview/src/components/ChatPane/structuredResult.ts', 'webview/src/lib/attachPatch.ts').split('\n').sort()
   return digest(files.filter(name => !name.endsWith('.test.mjs')).map(name =>
     [name, fs.readFileSync(path.join(root, name), 'utf8').replaceAll('\r\n', '\n')]))
 }
@@ -124,13 +129,19 @@ export function options(args) {
     baseline: { ...string, default: 'HEAD' }, candidate: { ...string, default: 'working-tree' },
     suite: { ...string, default: 'quick' }, rule: string, mutation: string, repeat: string,
     live: { type: 'boolean' }, provider: { ...string, multiple: true },
+    case: { ...string, multiple: true }, 'capture-raw': string,
     judge: string, effort: { ...string, default: 'medium' }, output: string, family: string,
   } })
   const repeat = Number(v.repeat ?? (v.live ? 3 : 1))
   if (!Number.isInteger(repeat) || repeat < 1 || repeat > 10) throw new Error('Use --repeat 1..10')
   if (!['low','medium','high'].includes(v.effort)) throw new Error('Invalid effort')
   if (!v.live && (v.provider || v.judge)) throw new Error('Provider options require --live')
-  if (v.family && v.suite !== 'contracts') throw new Error('--family requires --suite contracts')
+  if ((v.family !== undefined || v.case) && v.suite !== 'contracts') throw new Error('--family and --case require --suite contracts')
+  if (v.family === '') throw new Error('Expected a contract family')
+  if (v['capture-raw'] !== undefined) {
+    if (!v.live || v.suite !== 'contracts') throw new Error('--capture-raw requires --live --suite contracts')
+    if (!v['capture-raw']) throw new Error('Missing --capture-raw path')
+  }
   if (v.mutation && v.suite === 'contracts') {
     if (!Object.hasOwn(probes, v.mutation)) throw new Error('Expected a contract mutation')
     const family = probes[v.mutation][0]
@@ -167,9 +178,18 @@ async function main(args) {
   const classpath = fs.readFileSync(path.join(root, 'review-benchmark/build/comparison/classpath.txt'), 'utf8').trim()
   const java = process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin', win ? 'java.exe' : 'java') : 'java'
   const javac = process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin', win ? 'javac.exe' : 'javac') : 'javac'
-  const worker = (dir, input, mainClass = 'com.jinloes.prpilot.benchmark.PromptTrial') => JSON.parse(run(java, ['-Dprpilot.review.reportDropped=true',
-    '-Dorg.slf4j.simpleLogger.defaultLogLevel=error', '-cp', dir + path.delimiter + classpath,
-    mainClass, input], { stdio: ['ignore','pipe','inherit'] }))
+  const worker = (dir, input, mainClass = 'com.jinloes.prpilot.benchmark.PromptTrial') => {
+    const privateOutput = v.live && v.suite === 'contracts'
+    try {
+      return JSON.parse(run(java, ['-Dprpilot.review.reportDropped=true',
+        '-Dorg.slf4j.simpleLogger.defaultLogLevel=error', '-cp', dir + path.delimiter + classpath,
+        mainClass, input], { stdio: ['ignore', 'pipe', privateOutput ? 'pipe' : 'inherit'] }))
+    } catch (error) {
+      if (!privateOutput) throw error
+      // Node's child-process and JSON errors can include the worker's raw output.
+      throw new Error(`Live contract worker failed (${error.status ?? error.name}); output withheld`)
+    }
+  }
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'pr-pilot-compare-'))
   try {
     const snapshots = { baseline: prepare(path.join(temp, 'a'), before, classpath, javac),

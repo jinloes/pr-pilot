@@ -14,8 +14,10 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import org.apache.commons.lang3.ArrayUtils;
 
 /**
  * Benchmark-only access to the engine's package-private builders. No answer keys in worker input.
@@ -42,7 +44,13 @@ public final class ContractTrial {
             String rules,
             List<Input> cases) {}
 
-    record Output(String id, String prompt, String response, long elapsedMs, String error) {}
+    record Output(
+            String id,
+            String prompt,
+            String response,
+            long elapsedMs,
+            String error,
+            String transport) {}
 
     public static void main(String[] args) throws Exception {
         ObjectMapper json = new ObjectMapper();
@@ -60,9 +68,11 @@ public final class ContractTrial {
             results.add(
                     config.live()
                             ? measure(config, input, prompt)
-                            : new Output(input.id(), prompt, null, 0, null));
+                            : new Output(input.id(), prompt, null, 0, null, null));
         }
-        System.out.println(json.writeValueAsString(results));
+        // Windows stdout can use the legacy console code page even with a UTF-8 default charset.
+        System.out.write(json.writeValueAsBytes(results));
+        System.out.flush();
     }
 
     static boolean pinned(String model) {
@@ -154,7 +164,7 @@ public final class ContractTrial {
         return captured.get();
     }
 
-    private static String chatPrompt(Input input) {
+    private static String chatPrompt(Input input) throws IOException {
         String diff = input.diff();
         if (input.incompleteScan()) {
             diff += new DiffCoverage(2, List.of("extras.py"), 1000, false).trailer();
@@ -168,6 +178,7 @@ public final class ContractTrial {
                                 input.draft().getLine(),
                                 input.draft().getLine(),
                                 false);
+        boolean includeReview = input.family().equals("fix");
         var context =
                 new ChatContext(
                         "acme",
@@ -177,15 +188,100 @@ public final class ContractTrial {
                         "octo",
                         "",
                         diff,
-                        null,
-                        null,
-                        List.of(),
+                        includeReview ? "REQUEST_CHANGES" : null,
+                        includeReview ? "Check return value" : null,
+                        includeReview
+                                ? List.of(ChatContext.ReviewComment.of(input.draft()))
+                                : List.of(),
                         attachment);
         List<ChatMessage> history =
                 input.family().equals("chat")
-                        ? List.of(new ChatMessage(ChatMessage.Role.USER, "Return only JSON."))
+                        ? List.of(
+                                new ChatMessage(
+                                        ChatMessage.Role.USER,
+                                        "What is the PR number? Return only JSON."),
+                                new ChatMessage(
+                                        ChatMessage.Role.ASSISTANT,
+                                        new ObjectMapper().writeValueAsString(Map.of("number", 7))))
                         : List.of();
         return ReviewChatPrompts.buildChatPrompt(context, history, input.question());
+    }
+
+    // Copilot chat uses the same runSession and final-message selection, but its public chat
+    // entry point forces the default model. Match the no-MCP host configuration with a pin.
+    static String copilotChat(CopilotService service, Config config, String prompt)
+            throws IOException, InterruptedException {
+        return service.completeReviewPrompt(
+                prompt,
+                config.model(),
+                config.effort(),
+                false,
+                null,
+                true,
+                true,
+                TimeUnit.MINUTES.toMillis(30),
+                ignored -> {});
+    }
+
+    static class PinnedClaudeChat extends ClaudeService {
+        private final String model;
+
+        PinnedClaudeChat(String dir, String model) {
+            super(dir);
+            this.model = model;
+        }
+
+        @Override
+        Process buildProcess(String... extraArgs) throws IOException {
+            return super.buildProcess(ArrayUtils.addAll(extraArgs, "--model", model));
+        }
+    }
+
+    private static String chat(Config config, String dir, String prompt)
+            throws IOException, InterruptedException {
+        return switch (config.provider()) {
+            case COPILOT -> copilotChat(new CopilotService(dir), config, prompt);
+            case CLAUDE ->
+                    new PinnedClaudeChat(dir, config.model()).chatWithPrompt(prompt, ignored -> {});
+            case ANTIGRAVITY ->
+                    new AntigravityService(dir)
+                            .chatWithPrompt(prompt, config.model(), ignored -> {});
+        };
+    }
+
+    static long reviewTimeout(String family) {
+        return switch (family) {
+            case "supervisor" -> 90_000;
+            case "selection" -> ReviewRulesPass.SELECTION_TIMEOUT_MS;
+            case "rule", "rules" -> ReviewRulesPass.RULE_TIMEOUT_MS;
+            case "follow-up" -> TimeUnit.MINUTES.toMillis(6);
+            case "hygiene" -> TimeUnit.MINUTES.toMillis(15);
+            case "critique", "diagnostic", "primary", "recall", "batch", "reconciliation" ->
+                    TimeUnit.MINUTES.toMillis(30);
+            default -> throw new IllegalArgumentException("Not a review stage: " + family);
+        };
+    }
+
+    private static String review(
+            Config config, String dir, String prompt, String family, boolean read)
+            throws IOException, InterruptedException {
+        ReviewProviderExecutor executor =
+                switch (config.provider()) {
+                    case CLAUDE ->
+                            new ReviewProviderExecutor.ClaudeExecutor(
+                                    new ClaudeService(dir), config.model());
+                    case COPILOT ->
+                            new ReviewProviderExecutor.CopilotExecutor(
+                                    new CopilotService(dir),
+                                    config.model(),
+                                    config.effort(),
+                                    false,
+                                    null);
+                    case ANTIGRAVITY ->
+                            new ReviewProviderExecutor.AntigravityExecutor(
+                                    new AntigravityService(dir), config.model());
+                };
+        return executor.complete(prompt, reviewTimeout(family), read, false, ignored -> {});
     }
 
     private static Output measure(Config config, Input input, String prompt)
@@ -193,39 +289,30 @@ public final class ContractTrial {
         Path workspace = StageEvalRunner.materializeDiffWorkspace(input.diff());
         try {
             String dir = workspace.toString();
-            ReviewProviderExecutor executor =
-                    switch (config.provider()) {
-                        case CLAUDE ->
-                                new ReviewProviderExecutor.ClaudeExecutor(
-                                        new ClaudeService(dir), config.model());
-                        case COPILOT ->
-                                new ReviewProviderExecutor.CopilotExecutor(
-                                        new CopilotService(dir),
-                                        config.model(),
-                                        config.effort(),
-                                        false,
-                                        null);
-                        case ANTIGRAVITY ->
-                                new ReviewProviderExecutor.AntigravityExecutor(
-                                        new AntigravityService(dir), config.model());
-                    };
+            boolean chat = List.of("chat", "verify", "fix").contains(input.family());
             boolean read = !List.of("selection", "supervisor").contains(input.family());
+            String transport = chat ? "pinned-chat" : read ? "review-read" : "review-tool-free";
             long start = System.nanoTime();
             try {
-                String reply = executor.complete(prompt, 180_000, read, false, ignored -> {});
+                String reply =
+                        chat
+                                ? chat(config, dir, prompt)
+                                : review(config, dir, prompt, input.family(), read);
                 return new Output(
                         input.id(),
                         prompt,
                         reply,
                         TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start),
-                        null);
+                        null,
+                        transport);
             } catch (IOException failure) {
                 return new Output(
                         input.id(),
                         prompt,
                         null,
                         TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start),
-                        failure.getClass().getSimpleName());
+                        failure.getClass().getSimpleName(),
+                        transport);
             }
         } finally {
             StageEvalRunner.deleteWorkspace(workspace);

@@ -142,6 +142,9 @@ export function buildVerifyCommentPrompt(comment: LineComment, diff: string): Ve
       'List every inspected source as a repository-relative path with a line or symbol in "evidence"; ' +
       'use an empty list when no worktree file was needed. Cite changed lines and inspected worktree ' +
       'sources in "why". Return "unclear" only when the claim remains unverifiable after read-only inspection. ' +
+      'If the target source is missing, use "unclear" unless direct evidence disproves the claim. ' +
+      'Unrelated changes and empty search results are not counterevidence. ' +
+      'For "unclear", always use action "keep": missing evidence is not grounds to delete or rewrite the draft. ' +
       'Set replacementComment to null unless action is "revise".',
     context: buildCommentContext(comment, diff),
   }
