@@ -42,7 +42,8 @@ final class ReviewCritiquePrompts {
      * contract unchanged and do not pay for the extra field.
      */
     static final String DROP_REASONS_DIRECTIVE =
-            "Also add a top-level \"droppedFindings\" array to the JSON: one object per"
+            "For this diagnostic call only, the sole exception to the no-extra-fields rule is a"
+                    + " required top-level \"droppedFindings\" array. Use [] for no drops. Include one object per"
                     + " <draft_review> comment you drop or merge into another, with the draft"
                     + " comment's \"file\" and \"line\" and a one-sentence \"reason\" naming the"
                     + " evidence that failed (for example, the code that contradicts it or the"

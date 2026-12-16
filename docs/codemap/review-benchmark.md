@@ -43,8 +43,11 @@ pipeline stages. It is not shipped with either host.
   binary preflight, live `Source.ACCOUNT` Copilot/Antigravity model discovery, temporary checkout
   setup, and anchored `ReviewResult` validation (`ProviderCanaryTest`).
 - `benchmark/PromptTrial.java` - Single-snapshot review worker, matching and rule attribution.
-  `scripts/compare-prompts.mjs` orchestrates revisions, mutations and providers; `prompt-cases.mjs`
+  `scripts/compare-prompts.mjs` compiles isolated engines and runs mutations and providers; `prompt-cases.mjs`
   supplies synthetic pairs and `prompt-score.mjs` renders paired metrics and warnings.
+- `review/ContractTrial.java` - Benchmark-only worker in the engine package for direct access to
+  production prompt builders. `scripts/prompt-contracts.mjs` loads revision-specific webview
+  actions and pairs trials; `prompt-contract-cases.mjs` holds fixtures, controls and graders.
 - `benchmark/BehavioralRuleCases.java` - Matched positive, cross-file and negative controls
   for the behavioral rules, with exact finding locations.
 - `benchmark/StageEvalRunner.java` and `src/main/resources/stage-eval/cases.json` - Stage-isolated

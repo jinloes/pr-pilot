@@ -220,6 +220,66 @@ class ChunkedReviewServiceTest {
     class FinalValidationRequest {
 
         @Test
+        void critiqueUsesAddedLineCoordinatesInBothDiffFormats() {
+            String diff =
+                    """
+                    diff --git a/Api.java b/Api.java
+                    --- a/Api.java
+                    +++ b/Api.java
+                    @@ -2,0 +3,2 @@
+                    +init();
+                    +prepare();
+                    @@ -10 +12 @@
+                    -call(old);
+                    +call();
+                    """;
+            PRReviewRequest request = PRReviewRequest.builder(pr(), diff).build();
+            ReviewResult draft =
+                    new ReviewResult(
+                            "Check call",
+                            "COMMENT",
+                            List.of(new LineComment("Api.java", 12, "issue", "Missing argument")));
+            String unified = ReviewCritiquePrompts.buildCritiquePrompt(request, draft);
+            String indexed =
+                    ReviewCritiquePrompts.buildCritiquePrompt(
+                            new ChunkedReviewService().finalValidationRequest(request), draft);
+
+            assertThat(unified).contains("| -call(old);\n12| +call();");
+            assertThat(indexed).contains("OLD 10 | -call(old);\nNEW 12 | +call();");
+            for (String prompt : List.of(unified, indexed)) {
+                assertThat(prompt)
+                        .contains(
+                                "n| +text",
+                                "NEW n | +text",
+                                "Never anchor on context, headers, | -text or OLD n | -text")
+                        .contains(
+                                "Anchor each comment on the exact line of the offending statement")
+                        .doesNotContain("every line in <pr_diff> is prefixed");
+            }
+        }
+
+        @Test
+        void critiqueDoesNotTreatMissingIndexRowsAsDisproof() {
+            String diff =
+                    "diff --git a/A.java b/A.java\n--- a/A.java\n+++ b/A.java\n"
+                            + "@@ -0,0 +1,81 @@\n"
+                            + "+call();\n".repeat(80)
+                            + "+last();\n";
+            PRReviewRequest validation =
+                    new ChunkedReviewService()
+                            .finalValidationRequest(PRReviewRequest.builder(pr(), diff).build());
+
+            assertThat(
+                            ReviewCritiquePrompts.buildCritiquePrompt(
+                                    validation, new ReviewResult("", "APPROVE", List.of())))
+                    .contains(
+                            "[file changed lines truncated at 80]",
+                            "absence is not disproof",
+                            "Require evidence of an added anchor")
+                    .doesNotContain("NEW 81 | +last();");
+        }
+
+        @Test
         void singleBatchRequestsReceiveAContractIndexForFinalValidation() {
             String diff =
                     "diff --git a/Api.java b/Api.java\n"

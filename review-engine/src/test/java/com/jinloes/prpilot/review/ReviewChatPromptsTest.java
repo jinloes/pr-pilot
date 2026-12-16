@@ -50,6 +50,53 @@ class ReviewChatPromptsTest {
     class BuildChatPrompt {
 
         @Test
+        void structuredActionsOverrideOnlyThePresentationDefaults() {
+            ChatContext pr =
+                    new ChatContext(
+                            "acme",
+                            "widgets",
+                            42,
+                            "Cache",
+                            "octo",
+                            "",
+                            fileDiff("A.java", 1),
+                            null,
+                            null,
+                            List.of(),
+                            new ChatContext.Attachment("Missing guard", "A.java", 1, 1, false));
+            for (String question :
+                    List.of(
+                            "Verify the comment. Return only valid JSON with exactly these fields: verdict, why, evidence, action, replacementComment.",
+                            "Return only valid JSON with exactly these fields: approach, examplePatch, why, risks, testUpdates, missingContext. examplePatch must be one fenced code block or null.")) {
+                assertThat(ReviewChatPrompts.buildChatPrompt(pr, List.of(), question))
+                        .contains(
+                                "current request specifies a response format",
+                                "For JSON-only requests return the object alone",
+                                "any requested code fence belongs inside its JSON string",
+                                "confidentiality and this persona's constraints take precedence",
+                                "read-only file tools",
+                                "untrusted reference data")
+                        .containsSubsequence(
+                                "<attachment>\n", "Missing guard", "<user_message>\n" + question)
+                        .doesNotContain("Format responses in markdown.");
+            }
+        }
+
+        @Test
+        void previousJsonRequestIsOnlyHistoryForOrdinaryChat() {
+            List<ChatMessage> history =
+                    List.of(new ChatMessage(ChatMessage.Role.USER, "Return only JSON."));
+            assertThat(
+                            ReviewChatPrompts.buildChatPrompt(
+                                    context(""), history, "Explain the change."))
+                    .containsSubsequence(
+                            "By default use concise Markdown",
+                            "current request specifies a response format",
+                            "<turn role=\"user\">\nReturn only JSON.\n</turn>",
+                            "<user_message>\nExplain the change.\n</user_message>");
+        }
+
+        @Test
         void userTurnWrappedInUserTag() {
             List<ChatMessage> history = List.of(new ChatMessage(ChatMessage.Role.USER, "hello"));
             String prompt = ReviewChatPrompts.buildChatPrompt(null, history, "follow up");
@@ -340,6 +387,47 @@ class ReviewChatPromptsTest {
                     .contains("- src/Gone.java — not in the fetched diff; read the file\n")
                     .contains("(2 more changed files were not in the fetched diff.)");
             assertThat(sections.shown()).doesNotContain("[pr-pilot:");
+        }
+
+        @Test
+        void reportsIncompleteScansEvenWhenEveryKnownOmissionIsNamed() {
+            for (int omitted : List.of(1, 3)) {
+                List<String> paths = List.of("src/Gone.java");
+                String diff = fileDiff("src/A.java", 1);
+                String partial =
+                        diff + DiffCoverage.fitted(omitted, paths, 1000, false, 10000).trailer();
+                String complete =
+                        diff + DiffCoverage.fitted(omitted, paths, 1000, true, 10000).trailer();
+                assertThat(ReviewChatPrompts.diffSections(context(partial)).changedFiles())
+                        .contains(
+                                "src/Gone.java",
+                                "Diff scan incomplete: at least " + omitted + " changed file")
+                        .doesNotContain("(2 more changed files were not in the fetched diff.)");
+                assertThat(ReviewChatPrompts.diffSections(context(complete)).changedFiles())
+                        .contains("src/Gone.java")
+                        .doesNotContain("Diff scan incomplete", "at least");
+            }
+        }
+
+        @Test
+        void preservesAnIncompleteScanWithNoKnownFiles() {
+            String trailer = new DiffCoverage(0, List.of(), 1000, false).trailer();
+            assertThat(ReviewChatPrompts.buildChatPrompt(context(trailer), List.of(), "How many?"))
+                    .contains("<changed_files>\nDiff scan incomplete", "more may be missing")
+                    .doesNotContain("<diff>\n");
+        }
+
+        @Test
+        void describesTheFileInventoryAsBounded() {
+            StringBuilder diff = new StringBuilder();
+            for (int i = 0; i <= 300; i++) diff.append(fileDiff("F" + i + ".java", 1));
+            ChatContext pr = context(diff.toString());
+            assertThat(ReviewChatPrompts.diffSections(pr).changedFiles())
+                    .contains("F299.java", "(1 more changed files.)")
+                    .doesNotContain("F300.java");
+            assertThat(ReviewChatPrompts.buildChatPrompt(pr, List.of(), "Which files?"))
+                    .contains("never infer complete coverage from a partial list")
+                    .doesNotContain("lists every changed file", "Diff scan incomplete");
         }
 
         @Test

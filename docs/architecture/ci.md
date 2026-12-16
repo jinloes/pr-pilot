@@ -17,6 +17,10 @@ alerts; gate on alerts with a code-scanning rule, not by requiring those jobs. J
 upload their reports and screenshots when they fail, so a red check can be diagnosed without a
 re-run; new test jobs should do the same.
 
+`Gradle check` runs [paired prompt comparisons](review-benchmarks.md#paired-prompt-comparisons)
+offline only. Both the contract suite and full recorded replay gate the candidate; their JSON
+reports are retained in `prompt-comparison` for seven days. Live comparisons stay local.
+
 The gate is the `main merge gate` repository ruleset on the default branch; list it with `gh api
 repos/jinloes/pr-pilot/rulesets`. Each entry is bound to the GitHub Actions app, so a check of the
 same name posted by another integration does not satisfy it. It does not require a branch to be up
