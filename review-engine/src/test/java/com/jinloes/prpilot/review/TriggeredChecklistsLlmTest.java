@@ -91,6 +91,17 @@ class TriggeredChecklistsLlmTest {
                     .contains("A changed prompt rule that contradicts another")
                     .contains("Check the empty,")
                     .contains("unchanged ones too")
+                    .contains("every direct and indirect consumer")
+                    .contains("quoting both assembled rules for the same turn")
+                    .contains("exclude explicit overrides and disjoint conditions")
+                    .contains("shared policy, tool descriptions")
+                    .contains("human requests and failed-fix follow-ups")
+                    .contains("lost required outcome")
+                    .contains("nested reasons")
+                    .contains("mixed statuses")
+                    .contains("stated causes against tool semantics")
+                    .contains("role permissions")
+                    .contains("URL placeholders to source fields and substitution")
                     .contains("without a catch-all for unrecognized or future values")
                     .contains("route unknown values to the safe fallback");
         }

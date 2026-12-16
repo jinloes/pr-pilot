@@ -18,7 +18,14 @@ test('hold out entire mechanisms; combined defects have two distinct references'
   const dev = suiteCases('full', [])
   const held = suiteCases('held-out', [])
   assert.equal(held.length, 24)
-  assert.equal(new Set([...dev, ...held].map(c => c.id)).size, 124)
+  assert.equal(new Set([...dev, ...held].map(c => c.id)).size, 220)
+  for (const name of ['cause', 'handoff', 'mixed', 'reason', 'permission', 'binding', 'shared']) {
+    const pair = dev.filter(c => c.id.startsWith(`${name}-isolated-`))
+    assert.deepEqual(pair.map(c => c.expectedKeptAnchors), [['sample.py:3'], []])
+    assert.ok(pair.every(c => c.diff.includes('+SYSTEM_PROMPT = ')))
+  }
+  const recovery = dev.filter(c => c.id.startsWith('recovery-isolated-'))
+  assert.deepEqual(recovery.map(c => c.expectedKeptAnchors), [['sample.py:7'], []])
   assert.ok(dev.every(c => !/^(test-effect|rollback)-/.test(c.id)))
   assert.equal(new Set(dev.find(c => c.expectedKeptAnchors.length === 2).expectedKeptAnchors).size, 2)
   assert.throws(() => suiteCases('focused', [], 'missing'), /rule/)
