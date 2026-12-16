@@ -146,6 +146,35 @@ describe('useReviewController', () => {
     })
   })
 
+  it.each(['hidden', 'pagehide', 'unmount', 'keep'])('does not flush edits after delete: %s', (event) => {
+    vi.useFakeTimers()
+    const host = vi.fn()
+    ;(window as unknown as { cefQuery?: typeof host }).cefQuery = host
+    const { result, unmount } = renderHook(() => useReviewController({ pr }))
+    const prKey = 'acme/widget#42'
+    act(() => hostMessage({ type: 'draftLoaded', prKey, prState: 'DRAFT_PRESENT', reviewId: '1', result: review, diff }))
+    act(() => result.current.actions.editCommentHandlers.onEditComment(0, 'Unsaved edit'))
+    expect(result.current.model.autosaveDirty).toBe(true)
+    act(() => result.current.actions.deleteDraft())
+    if (event === 'unmount') unmount()
+    if (event === 'hidden') {
+      vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+      act(() => { document.dispatchEvent(new Event('visibilitychange')) })
+    }
+    if (event === 'pagehide') act(() => { window.dispatchEvent(new Event('pagehide')) })
+    const mutations = () => outgoingMessages(host).filter(({ type }) => type === 'deleteDraft' || type === 'saveDraft')
+    expect(mutations().map(message => message.type)).toEqual(['deleteDraft'])
+    if (event === 'keep') {
+      act(() => hostMessage({ type: 'draftDeleteError', prKey, message: 'Failed' }))
+      act(() => result.current.actions.keepDraft())
+      expect(result.current.model.autosaveDirty).toBe(true)
+      act(() => { window.dispatchEvent(new Event('pagehide')) })
+      expect(mutations()[1]).toMatchObject({
+        type: 'saveDraft', result: { lineComments: [{ body: 'Unsaved edit' }] },
+      })
+    }
+  })
+
   it('clears a mutation watchdog when the host acknowledges the operation', () => {
     vi.useFakeTimers()
     const cefQuery = vi.fn()

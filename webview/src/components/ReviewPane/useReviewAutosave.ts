@@ -113,7 +113,7 @@ export function useReviewAutosave({
   )
 
   useEffect(() => {
-    if (!pr || !savableResult || !savableSnapshot || !autosaveDirty) {
+    if (deleting || !pr || !savableResult || !savableSnapshot || !autosaveDirty) {
       pendingAutosaveRef.current = null
       return
     }
@@ -123,7 +123,7 @@ export function useReviewAutosave({
       orphans: partitionOrphans,
       snapshot: savableSnapshot,
     }
-    if (saving || submitting || deleting) return
+    if (saving || submitting) return
     const delay = autosaveDelayMs(state.kind === 'reviewUnsaved' ? 'reviewUnsaved' : 'draftPresent')
     if (delay === 0) {
       dispatchSave(pr, savableResult, partitionOrphans, true)

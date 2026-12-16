@@ -394,6 +394,7 @@ export function ReviewFooter({
   }
 
   if (state.kind === 'saveError') {
+    if (!state.result) return null
     return (
       <div className="shrink-0 flex items-center gap-2 px-4 py-2.5 border-t border-border bg-card">
         <Button variant="secondary" size="sm" onClick={onSave} disabled={saving || submitting} className="gap-1.5 text-xs">
@@ -402,7 +403,7 @@ export function ReviewFooter({
         </Button>
         <SubmitReviewButton
           {...submitProps}
-          verdict={state.result ? state.result.verdict : 'APPROVE'}
+          verdict={state.result.verdict}
           disabled={saving}
         />
       </div>
@@ -410,11 +411,12 @@ export function ReviewFooter({
   }
 
   if (state.kind === 'submitError') {
+    if (!state.result) return null
     return (
       <div className="shrink-0 flex items-center gap-2 px-4 py-2.5 border-t border-border bg-card">
         <SubmitReviewButton
           {...submitProps}
-          verdict={state.result ? state.result.verdict : 'APPROVE'}
+          verdict={state.result.verdict}
           disabled={false}
         />
       </div>

@@ -16,6 +16,8 @@ import com.jinloes.prpilot.settings.PluginSettingsConfigurable;
 import com.jinloes.prpilot.util.LogRedactor;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,6 +29,30 @@ final class WebviewBridgeHandler {
 
     private final WebviewPanel panel;
     private final ObjectMapper mapper;
+    private final DraftMutations mutations =
+            new DraftMutations(job -> getApplication().executeOnPooledThread(job));
+
+    static final class DraftMutations {
+        private final Executor executor;
+        private CompletableFuture<Void> tail = CompletableFuture.completedFuture(null);
+
+        DraftMutations(Executor executor) {
+            this.executor = executor;
+        }
+
+        synchronized void enqueue(String messageType, Runnable task) {
+            tail =
+                    tail.thenRunAsync(task, executor)
+                            .exceptionally(
+                                    failure -> {
+                                        log.warn(
+                                                "Unhandled failure in '{}' bridge task",
+                                                messageType,
+                                                LogRedactor.sanitize(failure));
+                                        return null;
+                                    });
+        }
+    }
 
     WebviewBridgeHandler(WebviewPanel panel, ObjectMapper mapper) {
         this.panel = panel;
@@ -117,22 +143,13 @@ final class WebviewBridgeHandler {
                 case "submitReview" -> {
                     String verdict = node.path("verdict").asText();
                     String comment = node.path("comment").asText("");
-                    runBridgeTask(
+                    mutations.enqueue(
                             "submitReview",
-                            () -> {
-                                synchronized (panel.draftMutationLock) {
-                                    panel.handleSubmitReview(number, owner, repo, verdict, comment);
-                                }
-                            });
+                            () -> panel.handleSubmitReview(number, owner, repo, verdict, comment));
                 }
                 case "deleteDraft" ->
-                        runBridgeTask(
-                                "deleteDraft",
-                                () -> {
-                                    synchronized (panel.draftMutationLock) {
-                                        panel.handleDeleteDraft(number, owner, repo);
-                                    }
-                                });
+                        mutations.enqueue(
+                                "deleteDraft", () -> panel.handleDeleteDraft(number, owner, repo));
                 case "clearChat" -> panel.chats.clear(node.path("operationId").asText());
                 case "cancelChat" -> panel.chats.cancel(node.path("operationId").asText());
                 case "saveRepositoryInstructions" ->
@@ -202,10 +219,9 @@ final class WebviewBridgeHandler {
         final ReviewResult finalResult = bridgeResult;
         final ReviewResult finalGeneratedResult = bridgeGeneratedResult;
         final List<LineComment> finalOrphans = bridgeOrphans;
-        runBridgeTask(
+        mutations.enqueue(
                 "saveDraft",
-                () -> {
-                    synchronized (panel.draftMutationLock) {
+                () ->
                         panel.handleSaveDraft(
                                 number,
                                 owner,
@@ -213,9 +229,7 @@ final class WebviewBridgeHandler {
                                 saveId,
                                 finalResult,
                                 finalGeneratedResult,
-                                finalOrphans);
-                    }
-                });
+                                finalOrphans));
     }
 
     /** Only a JSON {@code true} opts in; Jackson's lenient coercion would also accept "true". */

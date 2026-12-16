@@ -35,6 +35,43 @@ class WebviewPanelTest {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     @Nested
+    class DraftMutations {
+        @Test
+        void serializesByReceiptEvenWhenThePoolRunsNewestFirst() {
+            List<Runnable> pool = new ArrayList<>();
+            var queue = new WebviewBridgeHandler.DraftMutations(pool::add);
+            List<String> writes = new ArrayList<>();
+            queue.enqueue("saveDraft", () -> writes.add("A"));
+            queue.enqueue("saveDraft", () -> writes.add("B"));
+            assertThat(writes).isEmpty();
+            while (!pool.isEmpty()) pool.removeLast().run();
+            assertThat(writes).containsExactly("A", "B");
+        }
+
+        @Test
+        void independentPanelsProgressAndFailedSaveDoesNotBlockSubmitOrDelete() {
+            List<Runnable> pool = new ArrayList<>();
+            var first = new WebviewBridgeHandler.DraftMutations(pool::add);
+            var second = new WebviewBridgeHandler.DraftMutations(pool::add);
+            List<String> writes = new ArrayList<>();
+            first.enqueue(
+                    "saveDraft",
+                    () -> {
+                        writes.add("save");
+                        throw new IllegalStateException("Failed save");
+                    });
+            first.enqueue("submitReview", () -> writes.add("submit"));
+            first.enqueue("deleteDraft", () -> writes.add("delete"));
+            second.enqueue("saveDraft", () -> writes.add("other"));
+            assertThat(pool).hasSize(2);
+            pool.removeLast().run();
+            assertThat(writes).containsExactly("other");
+            while (!pool.isEmpty()) pool.removeFirst().run();
+            assertThat(writes).containsExactly("other", "save", "submit", "delete");
+        }
+    }
+
+    @Nested
     class MessagePublication {
 
         @Test

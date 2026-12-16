@@ -2,16 +2,146 @@ package com.jinloes.prpilot.sidecar.pr;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.jinloes.prpilot.sidecar.github.GitHubAuthService;
+import com.jinloes.prpilot.sidecar.pr.DraftReviewMutationService.CommentInput;
+import com.jinloes.prpilot.sidecar.pr.DraftReviewMutationService.RestResponse;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class DraftReviewMutationServiceSaveFallbackTest extends DraftReviewMutationServiceTestSupport {
+    private final class FallbackClient implements DraftReviewMutationService.GitHubRestClient {
+        final ObjectNode pending =
+                mapper.createObjectNode()
+                        .put("id", 7)
+                        .put("state", "PENDING")
+                        .put("commit_id", "abc123");
+        final List<String> writes = new ArrayList<>();
+        String published;
+
+        private JsonNode payload(String json) {
+            try {
+                return mapper.readTree(json);
+            } catch (IOException e) {
+                throw new AssertionError(e);
+            }
+        }
+
+        @Override
+        public RestResponse get(String base, String token, String path) {
+            if (isReviewList(path)) {
+                var list = mapper.createArrayNode();
+                if (pending.has("body")) list.add(pending);
+                return new RestResponse(200, list.toString());
+            }
+            if (path.endsWith("/reviews/7")) return new RestResponse(200, pending.toString());
+            return new RestResponse(200, "{\"head\":{\"sha\":\"abc123\"}}");
+        }
+
+        @Override
+        public RestResponse post(String base, String token, String path, String json) {
+            JsonNode request = payload(json);
+            if (path.endsWith("/reviews/7/events")) {
+                writes.add("submit");
+                published = request.get("body").asText();
+                return new RestResponse(200, "{}");
+            }
+            int count = request.get("comments").size();
+            writes.add("create:" + count);
+            if (count > 0) return new RestResponse(422, "{}");
+            pending.set("body", request.get("body"));
+            return new RestResponse(201, pending.toString());
+        }
+
+        @Override
+        public RestResponse put(String base, String token, String path, String json) {
+            writes.add("update");
+            pending.set("body", payload(json).get("body"));
+            return new RestResponse(200, pending.toString());
+        }
+
+        @Override
+        public RestResponse delete(String base, String token, String path) {
+            throw new AssertionError("An unchanged fallback must not be replaced");
+        }
+    }
+
     @Nested
     class Save {
+        @ParameterizedTest
+        @CsvSource({"false,", "true,", "false,''", "true,''"})
+        void preservesFallbackThroughRetryMetadataUpdateAndSubmit(boolean mixed, String missing) {
+            var client = new FallbackClient();
+            var service =
+                    new DraftReviewMutationService(
+                            ignored -> GitHubAuthService.TokenResolution.resolved("token"),
+                            client,
+                            mapper);
+            var inline =
+                    new CommentInput(
+                            "a.java",
+                            3,
+                            "issue",
+                            "Detached.",
+                            missing,
+                            missing,
+                            missing,
+                            missing,
+                            null);
+            var orphan =
+                    new CommentInput(
+                            "b.java", 5, "note", "Known orphan.", null, null, null, null, null);
+            var params =
+                    saveParams(
+                            mixed ? List.of(inline, orphan) : List.of(inline),
+                            mixed ? List.of(orphan) : List.of());
+            var first = service.save(params);
+            assertThat(first.commentsDropped()).isTrue();
+            assertThat(first.reviewId()).isEqualTo("7");
+            assertThat(service.save(params)).isEqualTo(first);
+            assertThat(client.writes).containsExactly("create:1", "create:0");
+
+            var changed =
+                    new DraftReviewMutationService.SaveParams(
+                            params.baseUrl(),
+                            params.owner(),
+                            params.repo(),
+                            params.number(),
+                            "Updated",
+                            "COMMENT",
+                            params.lineComments(),
+                            params.orphans());
+            assertThat(service.save(changed)).isEqualTo(first);
+            var decoded =
+                    new DraftReviewCodec(mapper)
+                            .decode(client.pending.get("body").asText(), List.of());
+            assertThat(decoded.summary()).isEqualTo("Updated");
+            assertThat(decoded.verdict()).isEqualTo("COMMENT");
+            var submitted =
+                    service.submit(
+                            new DraftReviewMutationService.SubmitParams(
+                                    params.baseUrl(),
+                                    params.owner(),
+                                    params.repo(),
+                                    params.number(),
+                                    "7",
+                                    "COMMENT",
+                                    "Reviewed"));
+            assertThat(submitted.status()).isEqualTo("ok");
+            assertThat(client.writes).containsExactly("create:1", "create:0", "update", "submit");
+            assertThat(client.published)
+                    .containsOnlyOnce("Detached.")
+                    .doesNotContain("<!--", "Updated");
+            if (mixed) assertThat(client.published).containsOnlyOnce("Known orphan.");
+        }
+
         @Test
         void fallsBackToBodyOnlyReviewWhenCommentsAre422() throws Exception {
             AtomicInteger commentAttempts = new AtomicInteger();

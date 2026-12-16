@@ -70,12 +70,13 @@ other token-free domain statuses (`invalid_request`, `invalid_base_url`, `not_in
 `prs/getDetail` does. No token is ever logged, serialized, or included in an error message.
 
 The sidecar's `prs/saveDraftReview`, `prs/submitReview`, and `prs/deleteDraftReview` capabilities
-expose `DraftReviewMutationService` over JSON-RPC. `save` deletes any existing pending review first
-(non-fatal on failure), fetches the PR's head SHA, and POSTs a new pending review; on a GitHub `422`
-(one or more inline comments reference an invalid path/line) it falls back to creating the review
-body-only, carrying the detached comments in a visible section via
-`DraftReviewCodec.buildOrphanSection`. Hidden metadata is regenerated from accepted inline comments
-only, so detached comments cannot be resurrected when the draft is decoded. `DraftReviewCodec` owns
+expose `DraftReviewMutationService` over JSON-RPC. `save` reads the head SHA and pending review
+before writing. On the same head it adopts matching drafts and can PUT a body-only update for
+unchanged comments. Otherwise it requires successful deletion of any prior draft before creation.
+If GitHub rejects inline comments with `422`, the fallback posts no inline objects but keeps the
+findings in hidden metadata and renders detached comments in the body. A retry with unchanged
+findings and orphan partition recognizes the full fallback body, preserving its visible sections
+and `commentsDropped` flag even when updating the summary or verdict. `DraftReviewCodec` owns
 the stable metadata tag format and short JSON keys used by both hosts. `submit` first reads the
 pending review (`GET .../reviews/{id}`; a failed read returns that failure and posts nothing), then
 posts to `.../reviews/{id}/events` with an explicit body: the reviewer's dialog text followed by the

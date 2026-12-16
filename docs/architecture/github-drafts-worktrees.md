@@ -37,9 +37,9 @@ notification activation must not overwrite an already known list status with tha
 rerenders the first click's disabled button, producing a second GitHub draft and therefore a second
 approval. The lock spans both the initial `saveDraft` and the later `draftSaved` → `submitReview`
 handoff. It is released only on a submit/save error, watchdog recovery, PR change, or
-`reviewSubmitted`; do not replace it with a visual `disabled` check alone. The IntelliJ
-`draftMutationLock` and VS Code `enqueueMutation` serialize host calls, but cannot deduplicate two
-separately-created draft review IDs.
+`reviewSubmitted`; do not replace it with a visual `disabled` check alone. IntelliJ's per-panel
+`DraftMutations` queue and VS Code's `enqueueMutation` serialize host calls, but cannot deduplicate
+two separately created draft review IDs.
 
 ### The review worktree is pinned to the PR head commit, not the branch tip
 `GitWorktreeService` resolves the worktree to the PR's `head.sha` (`git worktree add --detach <dir>
