@@ -88,7 +88,8 @@ tasks.register('stageEval', JavaExec) {
 // Materialize the classpath once; comparison workers isolate prompt snapshots in separate JVMs.
 tasks.register('comparisonClasspath') {
     dependsOn classes, ':review-engine:jar', ':github-engine:jar', ':core:jar'
-    def runtime = sourceSets.main.runtimeClasspath
+    // A missing historical class or resource must not resolve to the current engine.
+    def runtime = sourceSets.main.runtimeClasspath.minus(project(':review-engine').tasks.named('jar').get().outputs.files)
     def destination = layout.buildDirectory.file('comparison/classpath.txt')
     doLast {
         def file = destination.get().asFile

@@ -571,7 +571,7 @@ public final class StageEvalRunner {
         return node.isTextual() ? node.textValue() : JSON.writeValueAsString(node);
     }
 
-    static Path materializeDiffWorkspace(String diff) throws IOException {
+    public static Path materializeDiffWorkspace(String diff) throws IOException {
         Path root = Files.createTempDirectory("pr-pilot-stage-eval-").normalize();
         if (StringUtils.isBlank(diff)) {
             return root;
@@ -622,7 +622,7 @@ public final class StageEvalRunner {
         return root;
     }
 
-    static void deleteWorkspace(Path root) {
+    public static void deleteWorkspace(Path root) {
         if (root == null || !Files.exists(root)) {
             return;
         }

@@ -140,9 +140,14 @@ class ReviewCritiquePromptsTest {
 
         @Test
         void critiqueKeepsASuggestedChangeOnlyWhileItIsStillCorrect() {
-            String prompt = ReviewCritiquePrompts.buildCritiquePrompt(req(), draft());
+            ReviewResult review = draft();
+            review.getLineComments().get(0).setSuggestedChange("if (value == null) value.run();");
+            String prompt = ReviewCritiquePrompts.buildCritiquePrompt(req(), review);
 
             assertThat(prompt)
+                    .contains("\"suggestedChange\":\"if (value == null) value.run();\"")
+                    .contains("copy its \"suggestedChange\" unchanged only if it still meets")
+                    .contains("otherwise omit the field, not the supported comment")
                     .contains(
                             "Keep a comment's \"suggestedChange\" only when it is still a"
                                     + " correct, complete replacement for the anchored line;"
@@ -161,7 +166,7 @@ class ReviewCritiquePromptsTest {
                     .contains("at most 6 lines; no code fences and no prose")
                     .contains("the fix is complete, local to that one line")
                     .contains("your \"confidence\" is \"high\"")
-                    .contains("repeat its \"suggestedChange\" unchanged");
+                    .doesNotContain("repeat its \"suggestedChange\" unchanged.");
             assertThat(ReviewPrompts.buildPrompt(PRReviewRequest.builder(fakePr(), "").build()))
                     .contains("\"suggestedChange\": optional.");
         }

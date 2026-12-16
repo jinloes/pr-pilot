@@ -7,6 +7,7 @@ import static com.jinloes.prpilot.review.ReviewPipelineTestSupport.result;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.jinloes.prpilot.model.ReviewResult;
+import java.util.List;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
@@ -18,12 +19,20 @@ class ReviewCritiquePromptsDropReasonsTest {
     class BuildCritiquePrompt {
         @Test
         void asksForDropReasonsAfterTheMainDirectiveWhenReporting() {
+            draft.getLineComments().get(0).setSources(List.of("claude", "gpt"));
             String prompt =
                     ReviewCritiquePrompts.buildCritiquePrompt(request(oneRiskyHunk()), draft, true);
 
             assertThat(prompt)
-                    .contains(ReviewCritiquePrompts.DROP_REASONS_DIRECTIVE)
-                    .contains("\"droppedFindings\"");
+                    .containsSubsequence(
+                            "Do not emit other fields.",
+                            ReviewCritiquePrompts.CORROBORATION_DIRECTIVE,
+                            "sole exception to the no-extra-fields rule",
+                            "required top-level \"droppedFindings\" array",
+                            "Use [] for no drops.",
+                            "drop or merge into another",
+                            "Omit kept comments.",
+                            "does not change which comments you keep.");
             assertThat(prompt.indexOf(ReviewCritiquePrompts.DROP_REASONS_DIRECTIVE))
                     .isGreaterThan(prompt.indexOf("Re-derive \"verdict\""));
         }

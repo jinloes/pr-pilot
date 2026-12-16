@@ -7,10 +7,14 @@ active constraint future code must respect.
 
 Use the repo Node version and JDK 21. Run `node scripts/prompt-budgets.mjs` first for static
 budgets and `./gradlew :review-benchmark:stageEval` for the 41 recorded pipeline regressions.
-Then run from the repository root:
+Install webview dependencies (`npm ci --prefix webview`) for the action builders. Then run
+from the repository root:
 
 ```sh
 node scripts/compare-prompts.mjs --baseline HEAD --candidate working-tree --suite quick
+node scripts/compare-prompts.mjs --suite contracts
+node scripts/compare-prompts.mjs --suite contracts --family verify
+node scripts/compare-prompts.mjs --suite contracts --mutation remove-json-only
 node scripts/compare-prompts.mjs --suite focused --rule partial-batch-success --mutation disable-rule
 node scripts/compare-prompts.mjs --suite full --repeat 2 --output development.json
 node scripts/compare-prompts.mjs --suite held-out
@@ -20,28 +24,58 @@ Quick uses 19 cases; focused uses six per new behavioral rule. Full uses 130 dev
 including guard deletion and two independent findings. The 24 held-out cases reserve rollback
 and test effectiveness; don't tune against them. Six context placements per generated pair are
 stress variants, not independent samples. Use the historical benchmark below for real PRs.
-CI compares full replay against the first parent (PR merge base side on merge builds), publishes
-a Markdown summary and retains JSON for seven days. A candidate replay mismatch or incomplete
-run exits nonzero. A mutation's intended losses are advisory, not a broken candidate.
+CI compares offline contracts and full replay against the first parent (HEAD if unavailable),
+publishes Markdown summaries and retains both JSON reports for seven days. An incomplete run
+or candidate failure exits nonzero. Baseline-only failures do not block a repair.
 
-Both sides run the **current engine** in separate JVMs, swapping Markdown and registered YAML
-in revision order without checking out code. Missing required resources or loader mismatches
-abort. JSON records revisions, normalized resource, harness source and corpus hashes, requested
+Use **trusted revisions only**: comparisons compile and run each revision's review-engine Java
+in a separate JVM, with its Markdown, ordered rules and integrity-checked semantic bundle.
+Verify and Suggest fix load that revision's `verifyPrompt.ts` from a temporary module.
+The benchmark workers, core, other dependencies and UI result parser stay current. Incompatible
+revisions can fail compilation or execution; the current engine JAR is not a fallback.
+JSON records revisions, snapshot, harness source and corpus hashes, requested
 settings, alternating side order, per-case outcomes and stage measurements. Use a fresh output
 path or read JSON on stdout; Markdown goes to stderr. Mutation compares a candidate with its own
 temporary variant, not HEAD. Besides `disable-rule`, use `remove-cache`, `remove-consumer`,
 `remove-counterexample`, `remove-intent` or `remove-dedup`. Frozen replay checks wiring and
 exact recorded bodies, **not** wording sensitivity, provider speed or real recall.
 
-Only use `--live` with approved resources and configured providers. It sends synthetic inputs
-and prompts to the selected providers and consumes quota. Supply `--provider copilot:MODEL`
+Contracts cover 32 examples in 15 families: primary, recall, follow-up, batch, reconciliation,
+supervisor, selection, rule, rules, hygiene, critique, diagnostic, chat, verify and fix.
+Offline runs check assembled instructions and evidence and exercise each grader against accepted
+and rejected answers. They do not measure model behavior. The builder inventory checks distinct
+`static String ...Prompt` names in engine Java and exported prompt functions in `verifyPrompt.ts`,
+not every overload, bundled rule, optional semantic mode or provider wrapper. Add a synthetic
+broken/fixed pair for each escaped defect in `scripts/prompt-contract-cases.mjs` (see the draft
+deletion race), keep answers outside `input`, and map new builders in `scripts/prompt-contracts.mjs`.
+Offline contract mutations must lose at least one passing case or the check fails. Use
+`remove-index-anchor`, `remove-edit-check`, `remove-json-only`, `remove-chat-format`,
+`remove-scan-limit` or `remove-zero-drops`. Pipeline mutation losses remain advisory.
+
+`--live` is local opt-in only (refused when `CI` is set). It sends synthetic inputs and prompts
+to the selected providers and consumes quota. Use explicit versioned IDs; the CLI rejects
+common aliases but cannot guarantee provider-side immutability. For example:
+
+```sh
+node scripts/compare-prompts.mjs --suite contracts --family verify --live --provider copilot:MODEL --repeat 3
+```
+
+Contracts use one completion per case per side per round (192 for the whole suite at three
+rounds per provider), not a full IDE chat session. They need no judge. Live passes measure
+replies separately from assembly. Rubrics check selected fields, anchors, evidence and card
+parsing; text heuristics and narrow example patches can miss errors or reject valid alternatives.
+Reports retain hashes, classifications and timings, not raw completions. Inspect paired losses
+and gains across repeated runs of unchanged revisions before calibrating any quality gate.
+No live threshold blocks CI.
+
+For live **pipeline** comparisons supply `--provider copilot:MODEL`
 and `--judge JUDGE_MODEL` with explicit model IDs. Repeat `--provider` for a matrix (e.g.
 `claude:MODEL`); the judge runs separately on each provider, so choose a supported judge or
 run matrices separately. `--effort medium` applies where supported. Default three live rounds
 (one offline), `--repeat 1..10`; budget for two reviews per case per round per provider plus
 downstream calls and judging. Pin versions rather than aliases. Review inputs exclude answers.
 
-Live matching requires exact file/line and a one-to-one same-issue judgment. Inspect lost
+Live pipeline matching requires exact file/line and a one-to-one same-issue judgment. Inspect lost
 anchors, new noise and inconsistent pass counts manually before accepting a change; unmatched
 findings may expose incomplete labels. Paired metrics omit both sides of incomplete pairs;
 null means no denominator. Investigate any lost finding (especially a critical one), worse clean

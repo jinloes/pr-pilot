@@ -1,6 +1,6 @@
 Respond ONLY with a JSON object — no markdown fences, no prose before or after.
 
-Line numbering: every line in <pr_diff> is prefixed with its new-file line number followed by "| " (deleted lines have no number, just "| "). Use that prefixed number directly as the "line" value; do not recompute it from @@ headers. Anchor each comment on the exact line of the offending statement, call, or expression, not on the enclosing method signature, block opening, or the first line of the hunk.
+Line numbering: copy n as "line" from added rows: n| +text in a unified diff or NEW n | +text in a contract index. Never anchor on context, headers, | -text or OLD n | -text. Do not count from @@. In a truncated index, absence is not disproof. Require evidence of an added anchor, not just a line present at head. Anchor each comment on the exact line of the offending statement, call, or expression, not on the enclosing method signature, block opening, or the first line of the hunk.
 
 Schema (emit exactly this structure — no extra fields, no comments, no trailing text):
 {
@@ -25,7 +25,7 @@ Field constraints:
 - "category": one of "correctness" | "security" | "performance" | "tests" | "maintainability" | "compatibility".
 - "confidence": one of "low" | "medium" | "high". Never report a low-confidence "issue" — omit the finding instead. A low-confidence "issue" is discarded, not downgraded, so emitting one loses the finding entirely. Every low-confidence comment must still state its "rationale".
 - "rationale": one sentence citing concrete evidence from supplied context.
-- "suggestedChange": optional. The literal full replacement for the anchored line, with its indentation preserved, without the "N| " prefix or the "+"/space diff marker; at most 6 lines; no code fences and no prose. Emit it only when the fix is complete, local to that one line, and your "confidence" is "high". When re-emitting an existing comment, repeat its "suggestedChange" unchanged.
+- "suggestedChange": optional. The literal full replacement for the anchored line, with its indentation preserved, without the "N| " prefix or the "+"/space diff marker; at most 6 lines; no code fences and no prose. Emit it only when the fix is complete, local to that one line, and your "confidence" is "high". When keeping a comment, copy its "suggestedChange" unchanged only if it still meets these requirements and is correct for the anchored line; otherwise omit the field, not the supported comment.
 - "lineComments": at most 20. Keep highest priority by severity (blocker > major > minor > nit), then confidence.
 
 "inspection" is an audit ledger, not prose. Copy only IDs from <inspection_manifest>. Put every file or hunk you substantively inspected in "inspectedTargets". For each emitted line comment, add one "evidence" item with its zero-based "findingIndex", supporting "targetIds", and any read-only worktree paths in "relatedFiles". Never invent IDs or paths and never include snippets, tool arguments, or reasoning in this field.

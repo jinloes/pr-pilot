@@ -65,21 +65,29 @@ jobs:
           umask 022
           ./gradlew check jacocoAggregateReport -Pcoverage --continue
 
-      - name: Compare recorded prompt cases
+      - name: Compare offline prompt contracts and recorded cases
         run: |
           baseline=HEAD
           if git rev-parse --verify --quiet HEAD^ >/dev/null; then baseline=HEAD^; fi
-          node scripts/compare-prompts.mjs --suite full --baseline "$baseline" \
-            --output review-benchmark/build/comparison/report.json 2> "$RUNNER_TEMP/prompt-summary.md" \
-            || { cat "$RUNNER_TEMP/prompt-summary.md"; exit 1; }
-          cat "$RUNNER_TEMP/prompt-summary.md" >> "$GITHUB_STEP_SUMMARY"
+          status=0
+          for suite in contracts full; do
+            output=review-benchmark/build/comparison/report.json
+            if [ "$suite" = contracts ]; then output=review-benchmark/build/comparison/contracts.json; fi
+            node scripts/compare-prompts.mjs --suite "$suite" --baseline "$baseline" \
+              --output "$output" 2> "$RUNNER_TEMP/prompt-summary.md" \
+              || { cat "$RUNNER_TEMP/prompt-summary.md"; status=1; }
+            cat "$RUNNER_TEMP/prompt-summary.md" >> "$GITHUB_STEP_SUMMARY"
+          done
+          exit "$status"
 
       - name: Upload recorded prompt comparison
-        if: always() && hashFiles('review-benchmark/build/comparison/report.json') != ''
+        if: always() && hashFiles('review-benchmark/build/comparison/*.json') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: prompt-comparison
-          path: review-benchmark/build/comparison/report.json
+          path: |
+            review-benchmark/build/comparison/report.json
+            review-benchmark/build/comparison/contracts.json
           retention-days: 7
 
       - name: Show JDK and build directory permissions
