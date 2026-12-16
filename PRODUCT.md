@@ -47,7 +47,7 @@ future work. **Under consideration** means a hypothesis, not a commitment.
 | AI review, repository guidance and custom rules | Beta | Both | Requires a configured provider. Diff budgets and rule limits can exclude work. |
 | Behavioral review rules | Beta | Both | Triggered checks cover superseded results, partial batches, field presence, cancellation and existing consumers. They depend on available contract and caller evidence. |
 | Activity and incomplete-check warnings | Beta | Both | Warnings reflect reported failures and skips, not proof that every line was inspected. |
-| PR chat and Verify | Beta | Both | Verify uses a fresh session with the configured provider, not a different model by default. |
+| PR chat and Verify | Beta | Both | Verify uses a fresh session with the configured provider, not a different model by default. It asks the model to keep drafts when evidence is inconclusive. |
 | Draft editing, recovery and submission | Beta | Both | GitHub holds pending reviews. Recheck anchors after new commits. |
 | Optional dismissal reasons | Beta | Both | Manual deletion records local counts by reason, not per-rule outcomes. |
 | Incremental review | Beta | Both | Compares changes, not whether prior discussion threads are resolved. |

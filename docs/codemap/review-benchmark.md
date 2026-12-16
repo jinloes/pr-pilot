@@ -47,7 +47,8 @@ pipeline stages. It is not shipped with either host.
   supplies synthetic pairs and `prompt-score.mjs` renders paired metrics and warnings.
 - `review/ContractTrial.java` - Benchmark-only worker in the engine package for direct access to
   production prompt builders. `scripts/prompt-contracts.mjs` loads revision-specific webview
-  actions and pairs trials; `prompt-contract-cases.mjs` holds fixtures, controls and graders.
+  actions, selects cases, pairs trials and optionally captures local responses;
+  `prompt-contract-cases.mjs` holds fixtures, controls and categorized graders.
 - `benchmark/BehavioralRuleCases.java` - Matched positive, cross-file and negative controls
   for the behavioral rules, with exact finding locations.
 - `benchmark/StageEvalRunner.java` and `src/main/resources/stage-eval/cases.json` - Stage-isolated

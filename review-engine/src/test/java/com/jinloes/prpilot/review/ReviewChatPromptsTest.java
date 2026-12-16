@@ -401,7 +401,8 @@ class ReviewChatPromptsTest {
                 assertThat(ReviewChatPrompts.diffSections(context(partial)).changedFiles())
                         .contains(
                                 "src/Gone.java",
-                                "Diff scan incomplete: at least " + omitted + " changed file")
+                                "Diff scan incomplete: at least " + omitted + " changed file",
+                                "This count includes the 1 path(s) marked not in the fetched diff")
                         .doesNotContain("(2 more changed files were not in the fetched diff.)");
                 assertThat(ReviewChatPrompts.diffSections(context(complete)).changedFiles())
                         .contains("src/Gone.java")
@@ -414,7 +415,7 @@ class ReviewChatPromptsTest {
             String trailer = new DiffCoverage(0, List.of(), 1000, false).trailer();
             assertThat(ReviewChatPrompts.buildChatPrompt(context(trailer), List.of(), "How many?"))
                     .contains("<changed_files>\nDiff scan incomplete", "more may be missing")
-                    .doesNotContain("<diff>\n");
+                    .doesNotContain("<diff>\n", "This count includes");
         }
 
         @Test

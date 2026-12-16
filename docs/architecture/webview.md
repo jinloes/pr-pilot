@@ -102,7 +102,10 @@ it back with the parsed `VerifyResult`. Applying resolves the target via `resolv
 object identity first, then `(file, line, body)` — and **no-ops when the comment was since deleted
 or its body edited**, because applying a stale verdict to a different comment is worse than dropping
 it. Only `delete`, and `revise` with non-blank replacement text, render an Apply button; `keep`
-changes nothing, so offering one would be misleading.
+changes nothing, so offering one would be misleading. The Verify prompt requires `keep` for an
+`unclear` verdict. If the target source is missing, unrelated changes and empty searches do not
+disprove the draft; direct counterevidence is required. This is a prompt contract, not a parser
+restriction.
 
 ### Suggest fix patches attach as a collapsed diff, not a suggestion block
 "Add patch to comment" on a Suggest fix card appends the example patch to the comment it was
