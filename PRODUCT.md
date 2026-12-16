@@ -34,6 +34,8 @@ reviewer repeat the same instructions.
 
 ## Feature inventory
 
+Review prompts cover rollback replay, end-to-end waits, writes after timeout, bounded result selection and reuse of existing service boundaries. These are model checks, not deterministic guarantees.
+
 This describes the source tree, not necessarily the latest downloadable build. See the
 [installation guide](README.md#install-a-beta) for distribution and prerequisites.
 

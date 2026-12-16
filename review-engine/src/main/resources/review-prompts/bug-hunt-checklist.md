@@ -1,3 +1,7 @@
+- Durable replay: even with getVersion, compare commands in both directions. Can rollback workers receive new history? Cite the first mismatch; exclude compatible worker pinning. A flag inside an activity cannot prevent scheduling.
+- Blocking work: compare queueing, sequential RPCs, attempts and backoff against the caller budget, respecting concurrency and enclosing timeouts. Trace changed deadlines to unchanged callers outside feature gates.
+- Late writes: show how a worker still running after final timeout can invalidate a fallback decision. Check for atomic guards or persistence only on accepted results; deduplication alone may allow a stale first write.
+- Result selection: trace first-item helpers to producer guarantees. Show permitted reorderings that flip an any-match decision. Before deduplication or limits, check whether a present parent with an invalid nested ID displaces a valid candidate.
 - Narrowed catches: trace previously handled errors from throw sites through wrappers, finally and outer handlers. Prove a newly escaping error or skipped required fallback, cooldown, cleanup or recovery update and next-call impact. Exclude intended propagation and safe narrowing.
 - Failure disposition: unwrap consistently; distinguish deterministic failures (invalid input, permission, not-found) from transient timeout, throttling or unavailability before retrying.
 - Errors classified by message text: name the colliding layer whose message changes a retry, hides failure or misleads users; match only the operation's structured status or type.
