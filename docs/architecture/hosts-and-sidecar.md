@@ -15,6 +15,10 @@ is in flight, which is why positional “last request wins” assumptions are in
 explicit result remains persistable after its PR stops being active, but its completion must update
 only per-PR bookkeeping and never the new selection's UI state.
 
+Each panel queues save, submit and delete in bridge receipt order before dispatch to background
+workers (IntelliJ's `DraftMutations` and VS Code's `enqueueMutation`). A failed command does not
+block later ones. Filtering stale acknowledgements alone cannot order writes on GitHub.
+
 Review generation is similarly fenced by a host-local generation ID in addition to the PR selection
 revision. Starting or cancelling a review invalidates the prior ID before cancelling the provider
 process; every status, chunk, result, and error callback checks both identities.

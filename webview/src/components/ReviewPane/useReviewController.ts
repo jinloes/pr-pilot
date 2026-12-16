@@ -412,6 +412,11 @@ export function useReviewController({
         : null
     if (!draft) return
     deleteDraftStateRef.current = draft
+    pendingAutosaveRef.current = null
+    if (autosaveTimerRef.current !== null) {
+      clearTimeout(autosaveTimerRef.current)
+      autosaveTimerRef.current = null
+    }
     setDeleting(true)
     armWatchdog(deleteWatchdogRef, () => {
       setDeleting(false)
@@ -437,10 +442,10 @@ export function useReviewController({
   }
 
   function handleSubmit(verdict: Verdict, comment = '') {
-    if (!pr || submitInFlightRef.current) return
+    if (!pr || !result || submitInFlightRef.current) return
     submitInFlightRef.current = true
     const needsSaveFirst = state.kind === 'reviewUnsaved' || state.kind === 'saveError' || autosaveDirty
-    if (result && needsSaveFirst) {
+    if (needsSaveFirst) {
       pendingSubmitRef.current = { verdict, comment }
       dispatchSave(pr, result, partition.orphans, false)
       return

@@ -173,17 +173,14 @@ function mutationErrorState(
   kind: 'saveError' | 'submitError',
   message: string,
 ): PaneState {
+  const hasContext = state.kind === 'reviewUnsaved' || state.kind === 'draftPresent'
+    || state.kind === 'saveError' || state.kind === 'submitError'
   return {
     kind,
     message,
-    result: state.kind === 'reviewUnsaved' || state.kind === 'draftPresent' ? state.result : null,
-    diff: state.kind === 'reviewUnsaved' ? state.diff : state.kind === 'draftPresent' ? (state.diff ?? '') : '',
-    validationDiff:
-      state.kind === 'reviewUnsaved'
-        ? state.validationDiff
-        : state.kind === 'draftPresent'
-          ? (state.validationDiff ?? state.diff ?? '')
-          : '',
+    result: hasContext ? resultOf(state) : null,
+    diff: hasContext ? diffOf(state) : '',
+    validationDiff: hasContext ? validationDiffOf(state) : '',
   }
 }
 

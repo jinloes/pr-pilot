@@ -19,6 +19,42 @@ describe('publish review body', () => {
     return screen.getByRole('alertdialog')
   }
 
+  it('requires a matching new save after two failed saves before publishing edits', async () => {
+    const user = userEvent.setup()
+    const host = installHost()
+    render(<ReviewPane pr={pr} />)
+    const prKey = 'acme/widget#42'
+    const draft = { summary: 'Edited draft.', verdict: 'COMMENT', lineComments: [] }
+    const diff = diffWithFiles(1)
+    loadDraftPresent(draft, { diff, validationDiff: diff, recoveryPending: true })
+    await user.click(screen.getByRole('button', { name: 'Save now' }))
+    const fail = (saveId: unknown) => act(() => hostMessage({ type: 'draftSaveError', prKey, saveId, message: 'Offline' }))
+    fail(outgoingOf(host, 'saveDraft')[0].saveId)
+    await user.click(screen.getByRole('button', { name: 'Retry Save' }))
+    const previous = outgoingOf(host, 'saveDraft')[1].saveId
+    fail(previous)
+    const dialog = await openPublish(user)
+    await user.click(within(dialog).getByRole('button', { name: 'Publish as Comment' }))
+    const saves = outgoingOf(host, 'saveDraft')
+    expect(saves).toHaveLength(3)
+    expect(saves[2].result).toMatchObject(draft)
+    const ack = (saveId: unknown) => act(() => hostMessage({
+      type: 'draftSaved', prKey, saveId, reviewId: 'new', commentsDropped: false,
+    }))
+    ack(previous)
+    expect(outgoingOf(host, 'submitReview')).toHaveLength(0)
+    ack(saves[2].saveId)
+    expect(outgoingOf(host, 'submitReview')).toHaveLength(1)
+  })
+
+  it('does not offer a default approval when a submit error has no review', () => {
+    installHost()
+    render(<ReviewPane pr={pr} />)
+    act(() => hostMessage({ type: 'reviewSubmitError', prKey: 'acme/widget#42', message: 'No draft' }))
+    expect(screen.getByText('No draft')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Submit review…' })).not.toBeInTheDocument()
+  })
+
   it.each(['submit', 'save'])('restores the raw attempt after %s failure but requires fresh consent', async (failure) => {
     const user = userEvent.setup()
     const host = installHost()

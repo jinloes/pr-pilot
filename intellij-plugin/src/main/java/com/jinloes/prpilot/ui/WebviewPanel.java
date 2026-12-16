@@ -202,7 +202,6 @@ public class WebviewPanel implements Disposable {
     record PrefetchedPrContext(
             String headSha, String baseSha, String commits, String linkedIssue) {}
 
-    final Object draftMutationLock = new Object();
     volatile String prefetchedDiff = null;
     PrDiffService.LocalSource prefetchedLocalDiffSource;
     IntellijGitHubService.PRRevisions prefetchedReviewedRevisions;

@@ -45,6 +45,12 @@ const draft: DraftPresentState = {
 }
 
 describe('reviewReducer host transitions', () => {
+  it.each(['saveError', 'reviewSubmitError'] as const)('keeps the review after repeated %s', (type) => {
+    const first = reviewReducer({ ...draft, validationDiff: 'full' }, { type, message: 'First' })
+    const second = reviewReducer(first, { type, message: 'Second' })
+    expect(second).toMatchObject({ message: 'Second', result, diff, validationDiff: 'full' })
+  })
+
   it.each<{
     name: string
     state: PaneState

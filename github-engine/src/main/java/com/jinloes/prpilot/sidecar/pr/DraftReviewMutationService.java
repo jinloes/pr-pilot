@@ -84,11 +84,8 @@ public final class DraftReviewMutationService {
             List<DraftReviewCodec.LineComment> lineComments = toLineComments(params.lineComments());
             List<DraftReviewCodec.LineComment> orphans = toLineComments(params.orphans());
             ArrayNode comments = codec.buildCommentArray(lineComments, orphans);
-            String encodedBody = codec.encodeBody(params.summary(), params.verdict(), lineComments);
             String bodyWithOrphans =
-                    orphans.isEmpty()
-                            ? encodedBody
-                            : encodedBody + "\n\n" + codec.buildOrphanSection(orphans);
+                    draftBody(params.summary(), params.verdict(), lineComments, orphans);
 
             PendingReview existing = findPendingReview(session, basePath);
             if (existing != null) {
@@ -100,15 +97,36 @@ public final class DraftReviewMutationService {
                 if (sameHead
                         && !decoded.importedFromGitHub()
                         && decoded.lineComments().equals(lineComments)) {
+                    // Hidden findings are identical for inline and body-only reviews. Match the
+                    // entire old fallback before updating metadata so detached text stays visible.
+                    boolean bodyOnly =
+                            !comments.isEmpty()
+                                    && existing.body()
+                                            .equals(
+                                                    fallbackBody(
+                                                            draftBody(
+                                                                    decoded.summary(),
+                                                                    decoded.verdict(),
+                                                                    lineComments,
+                                                                    orphans),
+                                                            lineComments,
+                                                            orphans));
+                    String updatedBody =
+                            bodyOnly
+                                    ? fallbackBody(bodyWithOrphans, lineComments, orphans)
+                                    : bodyWithOrphans;
+                    if (updatedBody.equals(existing.body())) {
+                        return DraftReviewMutationResult.saved(existing.id(), bodyOnly);
+                    }
                     ObjectNode updatePayload = mapper.createObjectNode();
-                    updatePayload.put("body", bodyWithOrphans);
+                    updatePayload.put("body", updatedBody);
                     requireSuccess(
                             client.put(
                                     session.apiBase(),
                                     session.token(),
                                     reviewsUrl + "/" + existing.id(),
                                     writeJson(updatePayload)));
-                    return DraftReviewMutationResult.saved(existing.id(), false);
+                    return DraftReviewMutationResult.saved(existing.id(), bodyOnly);
                 }
                 requireSuccess(
                         client.delete(
@@ -132,15 +150,7 @@ public final class DraftReviewMutationService {
                 // body and visible detached section instead of relying on the undocumented
                 // per-review comments endpoint.
                 ObjectNode bodyOnlyPayload = payload.deepCopy();
-                String bodyOnly = bodyWithOrphans;
-                List<DraftReviewCodec.LineComment> detached =
-                        lineComments.stream()
-                                .filter(comment -> !orphans.contains(comment))
-                                .toList();
-                if (!detached.isEmpty()) {
-                    bodyOnly += "\n\n" + codec.buildOrphanSection(detached);
-                }
-                bodyOnlyPayload.put("body", bodyOnly);
+                bodyOnlyPayload.put("body", fallbackBody(bodyWithOrphans, lineComments, orphans));
                 bodyOnlyPayload.set("comments", mapper.createArrayNode());
                 RestResponse bodyOnlyResponse =
                         client.post(
@@ -178,6 +188,23 @@ public final class DraftReviewMutationService {
             return DraftReviewMutationResult.recoveryRequired(
                     "api_failed", "GitHub API request failed.");
         }
+    }
+
+    private String draftBody(
+            String summary,
+            String verdict,
+            List<DraftReviewCodec.LineComment> comments,
+            List<DraftReviewCodec.LineComment> orphans) {
+        String encoded = codec.encodeBody(summary, verdict, comments);
+        return orphans.isEmpty() ? encoded : encoded + "\n\n" + codec.buildOrphanSection(orphans);
+    }
+
+    private String fallbackBody(
+            String body,
+            List<DraftReviewCodec.LineComment> comments,
+            List<DraftReviewCodec.LineComment> orphans) {
+        var detached = comments.stream().filter(comment -> !orphans.contains(comment)).toList();
+        return detached.isEmpty() ? body : body + "\n\n" + codec.buildOrphanSection(detached);
     }
 
     public DraftReviewMutationResult submit(SubmitParams params) {
@@ -329,10 +356,10 @@ public final class DraftReviewMutationService {
                             c.line(),
                             c.type(),
                             c.body(),
-                            c.severity(),
-                            c.category(),
-                            c.confidence(),
-                            c.rationale(),
+                            blankToNull(c.severity()),
+                            blankToNull(c.category()),
+                            blankToNull(c.confidence()),
+                            blankToNull(c.rationale()),
                             blankToNull(c.suggestedChange())));
         }
         return result;
