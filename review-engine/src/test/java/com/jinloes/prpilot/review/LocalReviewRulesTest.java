@@ -234,7 +234,8 @@ class LocalReviewRulesTest {
                             "partial-batch-success",
                             "absent-vs-explicit-value",
                             "cancellation-without-propagation",
-                            "changed-contract-unchanged-consumer");
+                            "changed-contract-unchanged-consumer",
+                            "deadline-origin");
             assertThat(builtIn).allSatisfy(rule -> assertThat(rule.structured()).isTrue());
             assertThat(builtIn)
                     .extracting(Rule::source)

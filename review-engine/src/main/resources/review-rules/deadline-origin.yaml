@@ -1,0 +1,12 @@
+name: deadline-origin
+description: Delayed acknowledgement restarts an event-relative timer.
+trigger: >-
+  Changes compute or resume a timeout, expiry or fallback after asynchronous
+  work, a persisted transition or a retry.
+prompt: |
+  Identify the event that starts the contractual budget. Trace its timestamp
+  through delayed or lost acknowledgements, retries and resumption. Show a
+  reachable timeline comparing required and actual expiry at the changed line.
+  If observation grants extra time, reuse the original persisted timestamp or
+  absolute deadline across attempts. Exclude intentional completion-relative
+  timers, preserved budgets and cases without evidence of the required origin.

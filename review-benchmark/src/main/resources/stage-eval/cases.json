@@ -490,5 +490,35 @@
     "expectedVerdict": "COMMENT",
     "expectedKeptAnchors": ["src/Api.java:11"],
     "expectedDroppedAnchors": ["src/Api.java:10"]
+  },
+  {
+    "id": "worker-poll-indirect-wait",
+    "title": "Poll occupancy",
+    "description": "Activity retries every 5 seconds on a fixed pool. Timeout does not interrupt attempts. Store reads have no deadline.",
+    "diff": "diff --git a/Checks.java b/Checks.java\n--- a/Checks.java\n+++ b/Checks.java\n@@ -1,4 +1,5 @@\n class Checks {\n+  boolean poll() { return occupied(); }\n   boolean occupied() { return status().equals(\"busy\"); }\n   String status() { return store.readAsync().join(); }\n }\n",
+    "primaryResponse": {
+      "summary": "Worker starvation",
+      "verdict": "COMMENT",
+      "lineComments": [
+        {"file":"Checks.java","line":2,"type":"issue","severity":"major","category":"correctness","confidence":"high","body":"Bound the store read: poll calls occupied then status, whose join can retain a worker on each retry.","rationale":"Activity timeout does not interrupt a stalled join; retries can exhaust the fixed pool."}
+      ]
+    },
+    "expectedKeptAnchors": ["Checks.java:2"],
+    "exactAnchors": true
+  },
+  {
+    "id": "transaction-write-order",
+    "title": "Restore child records",
+    "description": "The repository requires parent writes before child writes unless an exception is documented. Locking reads are separate.",
+    "diff": "diff --git a/restore.sql b/restore.sql\n--- a/restore.sql\n+++ b/restore.sql\n@@ -1,3 +1,5 @@\n BEGIN;\n SELECT id FROM parent WHERE id = 7 FOR UPDATE;\n+UPDATE child SET active = TRUE WHERE parent_id = 7;\n+UPDATE parent SET restored = TRUE WHERE id = 7;\n COMMIT;\n",
+    "primaryResponse": {
+      "summary": "Write order",
+      "verdict": "COMMENT",
+      "lineComments": [
+        {"file":"restore.sql","line":3,"type":"suggestion","severity":"minor","category":"maintainability","confidence":"high","body":"Write parent before child or document the exception. The earlier lock reduces risk but is not a parent write.","rationale":"The first UPDATE violates the stated transaction order; no deadlock is established."}
+      ]
+    },
+    "expectedKeptAnchors": ["restore.sql:3"],
+    "exactAnchors": true
   }
 ]

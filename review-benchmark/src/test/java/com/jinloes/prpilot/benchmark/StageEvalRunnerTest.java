@@ -105,7 +105,7 @@ class StageEvalRunnerTest {
                 throws Exception {
             StageEvalRunner.SuiteSummary summary = StageEvalRunner.runDeterministicDefaultCorpus();
 
-            assertThat(summary.totalCases()).isEqualTo(41);
+            assertThat(summary.totalCases()).isEqualTo(49);
             assertThat(summary.cases()).filteredOn(c -> !c.passed()).isEmpty();
             assertThat(summary.anchorPrecision()).isEqualTo(1.0);
             assertThat(summary.cleanCaseFalsePositiveRate()).isZero();
