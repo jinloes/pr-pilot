@@ -76,6 +76,18 @@ final class BehavioralRuleCases {
                 "function find(rows, id) { return lookup(rows, id); }",
                 "function render(rows, id) { const row = find(rows, id); return row === null ? emptyPanel() : row.title; }",
                 "A miss now returns undefined; render checks only null and reads undefined.title. Restore the null sentinel.");
+        add(
+                cases,
+                "deadline-origin",
+                "Expire 60s after commit. activate returns the original commit time in ms even on retry.",
+                "async function start() { scheduleAt((await activate()) + 60000); }",
+                "async function start() { await activate(); scheduleAt(nowMs() + 60000); }",
+                "async function start() { const committed = await activate(); scheduleAt(committed + 60000); }",
+                "async function start() { const end = (await activate()) + 60000; scheduleAt(end); }",
+                "Expire 60s after the caller observes successful completion, not after commit.",
+                "async function start() { scheduleAt(await expiryMs()); }",
+                "function activate() { return store.commit().then(ms => delay(30000).then(() => ms)); }",
+                "A 30s acknowledgement delay moves expiry from 60s to 90s. Use the original commit time.");
         return cases;
     }
 

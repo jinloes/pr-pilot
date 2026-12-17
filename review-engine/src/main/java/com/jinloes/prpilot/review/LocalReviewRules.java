@@ -69,7 +69,8 @@ final class LocalReviewRules {
                     "partial-batch-success.yaml",
                     "absent-vs-explicit-value.yaml",
                     "cancellation-without-propagation.yaml",
-                    "changed-contract-unchanged-consumer.yaml");
+                    "changed-contract-unchanged-consumer.yaml",
+                    "deadline-origin.yaml");
 
     static final String BUILT_IN_SOURCE_PREFIX = "built-in/";
 
