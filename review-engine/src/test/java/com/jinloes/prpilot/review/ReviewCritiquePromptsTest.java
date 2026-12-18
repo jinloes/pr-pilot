@@ -366,6 +366,8 @@ class ReviewCritiquePromptsTest {
                     .contains("re-confirm concrete impact on changed code")
                     .contains("require \"rationale\" to name its `## <path>` source and rule")
                     .contains("merely enforces style, formatting, or a tooling-enforced rule")
+                    .contains("naming explicitly requested by the reviewer in <custom_instructions>")
+                    .contains("elapsed hides milliseconds where InMs is required")
                     .contains(
                             "Prefer an explicit repository rule over a conflicting generic"
                                     + " heuristic")

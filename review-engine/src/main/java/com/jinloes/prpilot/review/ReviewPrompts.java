@@ -276,7 +276,12 @@ public final class ReviewPrompts {
                         + " violation. When a guideline is the basis for a comment, cite its `##"
                         + " <path>` source and the relevant rule in \"rationale\". Skip style-only,"
                         + " formatting, and tooling-enforced rules. An explicit repository rule"
-                        + " overrides a conflicting generic heuristic:");
+                        + " overrides a conflicting generic heuristic. In review and critique,"
+                        + " the only style exception is naming explicitly requested by the reviewer"
+                        + " in <custom_instructions> and mandated by <repo_guidelines>."
+                        + " Report or retain a minor maintainability suggestion only for changed"
+                        + " names with concrete ambiguity (e.g. elapsed hides milliseconds where"
+                        + " InMs is required). Cite the rule and path; still skip tooling-enforced rules:");
         appendOptionalSection(
                 prompt,
                 "focus_areas",
