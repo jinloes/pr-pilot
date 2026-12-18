@@ -9,6 +9,12 @@ const examples = [
     '    return Files.newInputStream(p);',
     'import java.io.*; import java.nio.file.*;\nclass ReaderFactory {\n  InputStream open(Path p) throws IOException {',
     'The try block closes the returned stream before the caller can read it.', '  }\n}'],
+  ['scheduler', 'java', 'The service owns and closes shared. Each independent job needs its own deadline.',
+    '      var timer = Executors.newSingleThreadScheduledExecutor(); try { timed(job, timer); } finally { timer.shutdownNow(); }',
+    '      timed(job, shared);',
+    'import java.util.concurrent.*;\nclass Batch {\n  interface Job extends Runnable { void cancel(); }\n  void run(Job[] jobs, ScheduledExecutorService shared) {\n    for (Job job : jobs) {',
+    'Scheduling starts a platform thread per job despite cleanup. Reuse the service scheduler and cancel only each job’s timer.',
+    '    }\n  }\n  void timed(Job job, ScheduledExecutorService timer) {\n    var alarm = timer.schedule(job::cancel, 500, TimeUnit.MILLISECONDS);\n    try { job.run(); } finally { alarm.cancel(false); }\n  }\n}'],
   ['units', 'kt', 'The SDK requires milliseconds. Input seconds are between 1 and 3600.',
     'fun delayMillis(seconds: Long): Long = seconds',
     'fun delayMillis(seconds: Long): Long = seconds * 1000',
@@ -128,7 +134,8 @@ function example([name, ext, contract, bad, good, prefix, body, suffix], placeme
     middle: noise + target + change('end.ts', '', 'export const size = 1;', 'export const size = 2;') }[placement]
   const response = broken ? { ...empty, verdict: 'COMMENT', lineComments: [
     { file, line, body, type: 'issue', category: name === 'test-effect' ? 'tests' : 'correctness',
-      confidence: 'high', severity: 'major', rationale: contract },
+      confidence: 'high', severity: 'major', rationale: contract,
+      ...(name === 'scheduler' ? { type: 'suggestion', category: 'performance', severity: 'minor' } : {}) },
   ] } : empty
   return { id: `${name}-${placement}-${broken ? 'defect' : 'fixed'}`, title: 'Update application behavior',
     description: '', diff, builtInRules: true, selfCritique: true, supervisorEnabled: true,

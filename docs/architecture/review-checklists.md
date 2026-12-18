@@ -3,6 +3,11 @@
 Key design decisions moved from [ARCHITECTURE.md](../../ARCHITECTURE.md). Each section encodes an
 active constraint future code must respect.
 
+Reviewers can opt in through custom instructions: `Check repository-mandated naming conventions`.
+Review and critique require a cited repository rule and concrete ambiguity, such as a missing
+duration unit. Formatting and tooling-enforced rules stay excluded. Resource churn is checked
+by default: correct cleanup does not eliminate repeated thread or connection setup.
+
 ### Security findings name their evidence
 `SECURITY_CHECKLIST`, appended to `BUG_HUNT_CHECKLIST`, admits an injection or authorization finding
 only when the model names the caller-controlled source and the changed line where it reaches the

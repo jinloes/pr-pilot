@@ -239,6 +239,9 @@ class ReviewPromptsTest {
                     .contains("limit the pre-step exemption")
                     .contains("- Partial failure:")
                     .contains("- Abandoned blocking work:")
+                    .contains("Resource churn even with correct cleanup")
+                    .contains("starts a fresh executor thread per request")
+                    .contains("preserving isolation and per-call cancellation")
                     .contains("the timeout does not cancel or interrupt")
                     .contains("a separate executor")
                     .contains("- Error-channel bypass:")
@@ -426,6 +429,8 @@ class ReviewPromptsTest {
                     .contains("Re-confirm concrete impact on changed code")
                     .contains("cite its `## <path>` source and the relevant rule in \"rationale\"")
                     .contains("Skip style-only, formatting, and tooling-enforced rules")
+                    .contains("naming explicitly requested by the reviewer in <custom_instructions>")
+                    .contains("and mandated by <repo_guidelines>")
                     .contains(
                             "An explicit repository rule overrides a conflicting generic heuristic")
                     .contains("## ARCHITECTURE.md")
