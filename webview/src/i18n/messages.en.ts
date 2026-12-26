@@ -18,7 +18,7 @@ export const englishMessages = {
   'review.publishedImported': "Text already in the GitHub draft's review body is kept.",
   'review.publishedMoved': 'Comments GitHub could not place inline when this draft was saved are also included.',
   'review.publishFallback': 'The review body is empty, so PR Pilot will publish “{text}”.',
-  'review.guidanceStatus': 'Focus areas and custom instructions are applied. Repository guidance files are not currently applied.',
+  'review.guidanceStatus': 'Focus areas and custom instructions are applied, along with the repository guidance files from the base commit.',
   'review.repositoryInstructions': 'Remembered instructions for {repo}',
   'review.repositoryInstructionsHelp': 'Applied to every review of {repo}, in addition to the instructions above. You can also edit or remove them in Settings.',
   'review.repositoryInstructionsRemember': 'Remember for this repository',

@@ -149,7 +149,8 @@ class DraftReviewMutationServiceDeleteValidationTest extends DraftReviewMutation
                                     "s",
                                     "APPROVE",
                                     List.of(),
-                                    List.of()));
+                                    List.of(),
+                                    null));
 
             assertThat(result.status()).isEqualTo("invalid_request");
         }

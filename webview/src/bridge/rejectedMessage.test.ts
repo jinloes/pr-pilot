@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  REJECTED_DRAFT_MESSAGE,
   REJECTED_REVIEW_MESSAGE,
   describeRejectedHostMessage,
   fallbackForRejectedHostMessage,
@@ -88,6 +89,13 @@ void test('fallbackForRejectedHostMessage ends the run for rejected terminal rev
   assert.deepEqual(
     stripVersion(fallbackForRejectedHostMessage({ protocolVersion: 2, type: 'reviewError', prKey, message: 7 })),
     expected,
+  )
+})
+
+void test('fallbackForRejectedHostMessage ends draft loading when the draft cannot be read', () => {
+  assert.deepEqual(
+    stripVersion(fallbackForRejectedHostMessage({ ...reviewResult({ type: 'wip' }), type: 'draftLoaded' })),
+    { type: 'reviewError', prKey, message: REJECTED_DRAFT_MESSAGE },
   )
 })
 

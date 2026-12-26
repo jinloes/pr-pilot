@@ -14,7 +14,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.PriorityQueue;
-import java.util.regex.Pattern;
 
 /**
  * Retrieves a review diff bounded to whole files, naming anything omitted, without exposing GitHub
@@ -29,7 +28,6 @@ public final class PrDiffService {
     private static final String SECTION_START = "diff --git ";
     private static final int PATH_SCAN_BYTES = 64 * 1024;
     private static final int MAX_ATTEMPTS = 3;
-    private static final Pattern SEGMENT = Pattern.compile("[A-Za-z0-9_.-]+");
     private final GitHubAuthService.TokenResolver tokenResolver;
     private final DiffClient diffClient;
     private final CompareClient compareClient;
@@ -115,8 +113,7 @@ public final class PrDiffService {
 
     public PrDiffResult get(Params params) {
         if (params.number() <= 0
-                || !valid(params.owner())
-                || !valid(params.repo())
+                || !PromptContext.validRepo(params.owner(), params.repo())
                 || !("review".equals(params.mode()) || "validation".equals(params.mode()))) {
             return PrDiffResult.failure("invalid_request", "Pull request diff request is invalid.");
         }
@@ -542,9 +539,5 @@ public final class PrDiffService {
         return status == Status.RATE_LIMITED
                 || status == Status.NETWORK
                 || status == Status.TRANSIENT_API;
-    }
-
-    static boolean valid(String value) {
-        return value != null && SEGMENT.matcher(value).matches();
     }
 }

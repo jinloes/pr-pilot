@@ -3,7 +3,7 @@ package com.jinloes.prpilot.sidecar.pr;
 import java.util.regex.Pattern;
 
 /**
- * Validation and bounding helpers shared by the prompt-context services.
+ * Validation shared by every PR service, and bounding helpers for the prompt-context ones.
  *
  * <p>Owner, repo, and commit SHA values are interpolated into request paths, so they are validated
  * against a strict allowlist rather than escaped.

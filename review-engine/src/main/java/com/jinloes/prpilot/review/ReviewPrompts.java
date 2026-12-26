@@ -117,9 +117,12 @@ public final class ReviewPrompts {
         }
         parts.add(ReviewCritiquePrompts.DROP_REASONS_DIRECTIVE);
         parts.add(CopilotSdkRuntime.READ_ONLY_SYSTEM_MESSAGE);
+        parts.add(CopilotSdkRuntime.READ_ONLY_AND_MCP_SYSTEM_MESSAGE);
         parts.add(CopilotSdkRuntime.TOOL_FREE_SYSTEM_MESSAGE);
         parts.add(CopilotSdkRuntime.TOOL_BUDGET_REJECT_MESSAGE);
         parts.add(String.join(",", CopilotSdkRuntime.READ_ONLY_TOOLS));
+        parts.add(String.join(",", CopilotSdkRuntime.READ_ONLY_AND_MCP_TOOLS));
+        parts.add(String.join(",", CopilotSdkRuntime.READ_ONLY_AND_HOST_TOOLS));
         parts.add(String.valueOf(CopilotSdkRuntime.MAX_SESSION_TOOL_CALLS));
         parts.add(ClaudeService.READ_ONLY_SYSTEM_MESSAGE);
         parts.add(ClaudeService.TOOL_FREE_SYSTEM_MESSAGE);

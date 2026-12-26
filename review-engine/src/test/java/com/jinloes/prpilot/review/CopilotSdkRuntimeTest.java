@@ -16,6 +16,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -237,7 +238,7 @@ class CopilotSdkRuntimeTest {
 
         @Test
         void
-                buildSessionConfigExcludesNonReviewToolsWhenMcpIsActiveAndBlocksPluginsUnlessInherited()
+                buildSessionConfigAllowsOnlyReadAndMcpToolsWhenMcpIsActiveAndBlocksPluginsUnlessInherited()
                         throws IOException {
             writeTrustedConfig("search");
 
@@ -246,7 +247,16 @@ class CopilotSdkRuntimeTest {
                             request(false, true, HOST),
                             new CopilotSdkRuntime.ToolBudget(),
                             () -> {});
-            assertThat(hostOnly.getTools().getAvailableTools()).isNull();
+            assertThat(hostOnly.getTools().getAvailableTools())
+                    .containsExactly(
+                            "view",
+                            "grep",
+                            "glob",
+                            "mcp:pr-pilot-code-intelligence-find_references",
+                            "mcp:pr-pilot-code-intelligence-find_definition",
+                            "mcp:pr-pilot-code-intelligence-find_implementations",
+                            "mcp:pr-pilot-code-intelligence-type_info",
+                            "mcp:pr-pilot-code-intelligence-search_symbols");
             assertThat(hostOnly.getTools().getExcludedTools())
                     .contains("bash", "edit", "create", "task", "skill", "ask_user");
             assertThat(hostOnly.getPlugins().getDirectories()).isEmpty();
@@ -258,11 +268,67 @@ class CopilotSdkRuntimeTest {
                             request(true, true, null),
                             new CopilotSdkRuntime.ToolBudget(),
                             () -> {});
-            assertThat(inherited.getTools().getAvailableTools()).isNull();
+            assertThat(inherited.getTools().getAvailableTools())
+                    .containsExactly("view", "grep", "glob", "mcp:*");
             assertThat(inherited.getTools().getExcludedTools())
                     .contains("bash", "edit", "create", "task", "skill", "ask_user");
             assertThat(inherited.getPlugins().getDirectories()).isNull();
             assertThat(inherited.getMcp().getServers()).containsOnlyKeys("search");
+        }
+
+        @Test
+        void sessionsThatDoNotInheritSwitchOffEveryServerInTheUsersConfig() throws IOException {
+            // The second entry is too malformed to inherit, but the CLI may still start it.
+            ObjectNode root = JSON.createObjectNode();
+            ObjectNode servers = root.putObject("mcpServers");
+            servers.putObject("search").put("command", "run");
+            servers.putObject("odd").put("command", "run").put("timeout", "soon");
+            servers.putObject(HostCodeIntelligence.SERVER_NAME).put("command", "run");
+            Files.writeString(
+                    configDir.resolve(CopilotMcpConfig.CONFIG_FILE_NAME),
+                    JSON.writeValueAsString(root));
+
+            assertThat(disabledServers(request(false, true, null)))
+                    .containsExactly("search", "odd", HostCodeIntelligence.SERVER_NAME);
+            assertThat(disabledServers(request(false, false, null)))
+                    .containsExactly("search", "odd", HostCodeIntelligence.SERVER_NAME);
+            assertThat(disabledServers(request(false, true, HOST)))
+                    .as("PR Pilot's own server must stay on")
+                    .containsExactly("search", "odd");
+            assertThat(disabledServers(request(true, true, null))).isNull();
+        }
+
+        private static List<String> disabledServers(SessionRequest request) {
+            return CopilotSdkRuntime.buildSessionConfig(
+                            request, new CopilotSdkRuntime.ToolBudget(), () -> {})
+                    .getMcp()
+                    .getDisabledServers();
+        }
+
+        @Test
+        void systemMessageNamesMcpToolsOnlyWhenTheSessionHasThem() {
+            String plain = systemMessage(request(false, true, null));
+
+            assertThat(plain)
+                    .contains(
+                            "Available tools: view, grep, glob (session budget: up to 40 approved"
+                                    + " tool calls;");
+            for (SessionRequest withMcp :
+                    List.of(request(false, true, HOST), request(true, true, null))) {
+                assertThat(systemMessage(withMcp))
+                        .isEqualTo(
+                                plain.replace(
+                                        "view, grep, glob (",
+                                        "view, grep, glob, and the tools of the attached MCP"
+                                                + " servers ("));
+            }
+        }
+
+        private static String systemMessage(SessionRequest request) {
+            return CopilotSdkRuntime.buildSessionConfig(
+                            request, new CopilotSdkRuntime.ToolBudget(), () -> {})
+                    .getSystemMessage()
+                    .getContent();
         }
     }
 

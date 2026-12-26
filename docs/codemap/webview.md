@@ -11,7 +11,7 @@ Shared Vite/React/TypeScript UI used by both IDE hosts.
   accessible recovery (`Reload view`) that remounts in-app without `window.location.reload()`.
 - `src/bridge/types.ts` - Cross-host message schemas and the receive path; `validation.ts`
   validates every host message, and `rejectedMessage.ts` diagnoses rejected ones and ends a
-  review run whose terminal message was rejected.
+  review run or draft load whose terminal message was rejected.
 - `src/components/` - PR discovery, diff, review, chat, settings-adjacent UI, and reusable controls.
 - `src/components/ui/` - shadcn/ui controls, many wrapping Radix primitives; excluded from ESLint.
 - `src/components/MarkdownContent/MarkdownContent.tsx` - Shared Markdown renderer for chat and the
@@ -64,9 +64,9 @@ Shared Vite/React/TypeScript UI used by both IDE hosts.
 - `src/lib/autosave.ts` - Draft dirty-check, snapshot, and debounce decisions.
 - `src/lib/attachPatch.ts` - Appends, replaces, and splits the collapsed "Suggested patch" block
   that a Suggest fix result adds to a draft comment body.
-- `src/lib/validateComments.ts` - Inline-comment validation.
+- `src/lib/validateComments.ts` - Inline-comment validation, path matching and general notes.
 - `src/lib/selectionLocation.ts` - Maps a review-pane selection to its diff file and line range for
-  chat, and formats that location.
+  chat, and formats that location and comment locations.
 - `src/lib/keyboard.ts`, `layout.ts`, `motion.ts` - Shared interaction/layout policies.
 - `src/lib/diffParse.ts`, `utils.ts` - Safe diff parsing (empty, parsed, or unrenderable) and the
   `cn` class-name helper.

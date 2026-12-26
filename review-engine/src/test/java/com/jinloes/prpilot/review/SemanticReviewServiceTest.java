@@ -8,6 +8,7 @@ import com.jinloes.prpilot.model.SemanticReviewContext;
 import com.jinloes.prpilot.model.SourceInventory;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -122,7 +123,8 @@ class SemanticReviewServiceTest {
         }
 
         @Override
-        public String query(String tool, Map<String, Object> args) throws IOException {
+        public String query(String tool, Map<String, Object> args)
+                throws IOException, InterruptedException {
             calls.add(tool);
             IjctlClient.validateArguments(tool, args);
             if (tool.equals("analyze_calls"))
@@ -161,6 +163,52 @@ class SemanticReviewServiceTest {
             assertThat(released).isFalse();
         }
         assertThat(released).isTrue();
+    }
+
+    @Test
+    void reportsAnExhaustedTimeBudgetAsAFailureInsteadOfACancellation() throws Exception {
+        for (boolean wrapped : List.of(false, true)) {
+            Backend backend =
+                    new Backend(temporary.toRealPath()) {
+                        @Override
+                        public String query(String tool, Map<String, Object> args)
+                                throws IOException, InterruptedException {
+                            try {
+                                Thread.sleep(10_000);
+                            } catch (InterruptedException stopped) {
+                                if (!wrapped) throw stopped;
+                                throw new IOException("Process stopped", stopped);
+                            }
+                            throw new AssertionError("The budget did not stop the query");
+                        }
+                    };
+            try (var execution =
+                    new SemanticReviewService.Execution(
+                            backend.root, backend, () -> {}, DIFF, Duration.ofMillis(50))) {
+                assertThatThrownBy(execution::collect)
+                        .isInstanceOf(IOException.class)
+                        .hasMessageContaining("took longer than")
+                        .hasMessageNotContainingAny("interrupt", "cancel");
+                assertThat(Thread.interrupted()).isFalse();
+                assertThatThrownBy(execution::validate).isInstanceOf(IOException.class);
+            }
+        }
+    }
+
+    @Test
+    void keepsACallerCancellationWithinTheTimeBudget() throws Exception {
+        Backend backend =
+                new Backend(temporary.toRealPath()) {
+                    @Override
+                    public String query(String tool, Map<String, Object> args)
+                            throws InterruptedException {
+                        throw new InterruptedException("cancelled");
+                    }
+                };
+        try (var execution =
+                new SemanticReviewService.Execution(backend.root, backend, () -> {}, DIFF)) {
+            assertThatThrownBy(execution::collect).isInstanceOf(InterruptedException.class);
+        }
     }
 
     @Test

@@ -85,7 +85,8 @@ function isLineComment(value: unknown): boolean {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const comment = value as Record<string, unknown>;
   return isBoundedString(comment.file, 4_096)
-    && Number.isInteger(comment.line) && (comment.line as number) > 0
+    // Line 0 is a comment on the whole file.
+    && Number.isInteger(comment.line) && (comment.line as number) >= 0
     && ['issue', 'suggestion', 'note'].includes(comment.type as string)
     && isBoundedString(comment.body)
     && (comment.severity === undefined || ['blocker', 'major', 'minor', 'nit'].includes(comment.severity as string))
@@ -103,6 +104,15 @@ function isReviewResult(value: unknown): boolean {
     && Array.isArray(review.lineComments)
     && review.lineComments.length <= MAX_COMMENTS
     && review.lineComments.every(isLineComment);
+}
+
+/** Says why {@link isValidBridgeRequest} refused a message, without its text: it can hold a review. */
+export function describeRejectedRequest(msg: AnyMessage | null | undefined): string {
+  if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return 'not an object';
+  if (typeof msg.type !== 'string' || !MESSAGE_TYPES.has(msg.type)) return 'unknown type';
+  return msg.protocolVersion === BRIDGE_PROTOCOL_VERSION
+    ? `"${msg.type}" has missing or invalid fields`
+    : `"${msg.type}" uses another protocol version`;
 }
 
 export function isValidBridgeRequest(msg: AnyMessage | null | undefined): msg is AnyMessage {

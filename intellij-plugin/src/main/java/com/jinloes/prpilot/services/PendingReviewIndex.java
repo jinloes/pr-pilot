@@ -221,6 +221,17 @@ public final class PendingReviewIndex {
         }
     }
 
+    /** Removes {@code entry} only while it is unchanged, so a draft saved since is kept. */
+    public MutationResult remove(Entry entry) {
+        synchronized (fileLock) {
+            LoadResult loaded = loadEntriesLocked();
+            if (!loaded.healthy()) return MutationResult.BLOCKED_CORRUPT;
+            List<Entry> entries = new ArrayList<>(loaded.entries());
+            if (!entries.remove(entry)) return MutationResult.UPDATED;
+            return save(entries) ? MutationResult.UPDATED : MutationResult.FAILED;
+        }
+    }
+
     private boolean save(List<Entry> entries) {
         try {
             Files.createDirectories(indexFile.getParent());

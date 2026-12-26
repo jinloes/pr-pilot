@@ -6,7 +6,7 @@ import { DeepReviewFlow } from './deepReview';
 import * as copilot from './copilot';
 import * as settings from './settings';
 import * as workspace from './workspace';
-import { BRIDGE_PROTOCOL_VERSION, isValidBridgeRequest } from './bridgeValidation';
+import { BRIDGE_PROTOCOL_VERSION, describeRejectedRequest, isValidBridgeRequest } from './bridgeValidation';
 import { resolveWebviewDistPath } from './webviewAssets';
 import { buildErrorHtml, buildMainWebviewHtml } from './webviewHtml';
 import { classifyHostTheme, type HostTheme } from './hostTheme';
@@ -250,6 +250,7 @@ class ClaudeReviewsViewProvider {
             activePR: null,
             activeDiff: '',
             localDiffRevisions: null,
+            shownCommits: new Map(),
             activeValidationDiff: '',
             activeReviewResult: null,
             pendingReviewId: null,
@@ -325,7 +326,7 @@ class ClaudeReviewsViewProvider {
     private setupMessageBridge(state: ViewState): void {
         state.webview.onDidReceiveMessage(async (msg: { type?: string } & Record<string, unknown>) => {
             if (!isValidBridgeRequest(msg)) {
-                console.warn('[pr-pilot] invalid bridge payload:', msg);
+                console.warn(`[pr-pilot] rejected a page message: ${describeRejectedRequest(msg)}`);
                 return;
             }
             switch (msg.type) {

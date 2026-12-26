@@ -42,7 +42,7 @@ receive GitHub tokens.
   reads the pending review and publishes the reviewer's text plus its visible sections
   (`composeSubmitBody`).
 - Draft mutation tests are split by area into `sidecar/pr/DraftReviewMutationService<Area>Test`
-  files (`SaveLifecycle`, `SaveFallback`, `SaveSuggestedChange`, `SubmitBody`, `SubmitBasics`,
+  files (`SaveLifecycle`, `SaveCommit`, `SaveFallback`, `SaveSuggestedChange`, `SubmitBody`, `SubmitBasics`,
   `DeleteValidation`, `HttpRetry`) sharing `DraftReviewMutationServiceTestSupport`;
   `DraftReviewMutationServiceSubmitBodyTest` pins the fallback bodies mirrored in `publishBody.ts`.
 - `sidecar/pr/PrSupplementalService.java` - Raw search, starred repositories, and prompt context,
@@ -51,8 +51,8 @@ receive GitHub tokens.
   a head commit.
 - `sidecar/pr/PrCommitsService.java` - Commit messages and the closing issue numbers in them.
 - `sidecar/pr/LinkedIssueService.java` - Up to three same-repository issues the PR closes.
-- `sidecar/pr/PromptContext.java` - Name/SHA validation and text bounds for the prompt-context
-  services.
+- `sidecar/pr/PromptContext.java` - The owner/repository check every PR service uses
+  (`PullRequestIdentityTest`), plus SHA validation and text bounds for the prompt-context services.
 - `sidecar/pr/*Result.java` and DTOs (`PullRequestSummary`, `PrDetail`, `CheckRunSummary`,
   `CheckAnnotation`) - Token-free engine outcomes.
 - `sidecar/repo/RepoDetector.java` - Repository detection orchestration.
@@ -60,7 +60,8 @@ receive GitHub tokens.
   outcomes.
 - `sidecar/repo/GitDirectoryResolver.java` - Git directory resolution from `.git` or its `gitdir:`
   file.
-- `sidecar/repo/GitConfigOriginReader.java` - Origin URL reading.
+- `sidecar/repo/GitConfigOriginReader.java` - Origin URL reading, following a linked checkout's
+  `commondir`.
 - `sidecar/repo/RemoteUrlParser.java` - HTTPS/SSH/SCP owner/repository parsing.
 - `sidecar/repo/RepoFingerprint.java` and `RepoProfileResult.java` - Languages and build tools, from
   marker files in the top directory (`repo/getProfile`).

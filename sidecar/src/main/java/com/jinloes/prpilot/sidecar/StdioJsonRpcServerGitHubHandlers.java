@@ -264,14 +264,16 @@ final class StdioJsonRpcServerGitHubHandlers {
                                 "summary",
                                 "verdict",
                                 "lineComments",
-                                "orphans"))
+                                "orphans",
+                                "commitId"))
                 || !params.path("githubBaseUrl").isTextual()
                 || !params.path("owner").isTextual()
                 || !params.path("repo").isTextual()
                 || !params.path("number").isIntegralNumber()
                 || !params.path("number").canConvertToInt()
                 || !params.path("summary").isTextual()
-                || !params.path("verdict").isTextual()) {
+                || !params.path("verdict").isTextual()
+                || (params.has("commitId") && !params.path("commitId").isTextual())) {
             return support.error(support.requestId(request), -32602, "Invalid params");
         }
         List<DraftReviewMutationService.CommentInput> lineComments =
@@ -292,7 +294,8 @@ final class StdioJsonRpcServerGitHubHandlers {
                                 params.path("summary").textValue(),
                                 params.path("verdict").textValue(),
                                 lineComments,
-                                orphans)));
+                                orphans,
+                                params.path("commitId").textValue())));
     }
 
     private ObjectNode submitReview(JsonNode request) {

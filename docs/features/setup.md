@@ -52,13 +52,11 @@ See [Settings](../architecture/settings.md#summary) for every default and
 1. **No provider, no list.** The GitHub search has finished by then, and its results are thrown away.
 2. **The provider check runs on every load**, including each refresh. With Claude selected, that
    starts a process each time, and the list waits for it.
-3. **VS Code does not name a missing `gh`.** It shows "Could not load pull requests" and ticks
-   **Install GitHub CLI** as done. IntelliJ says what is missing and links to the install guide.
-4. **Copilot and Antigravity sign-in problems stay hidden** until a review, chat or model list fails.
-5. **Opening settings starts the Copilot CLI**, whichever provider is selected.
-6. **Changing the provider or base URL does not reload an open list.**
-7. **There is no setting for a CLI or Java path.** An unusual install location must be on `PATH`.
-8. **VS Code's settings tab offers only listed models.** IntelliJ also accepts a typed Copilot or
+3. **Copilot and Antigravity sign-in problems stay hidden** until a review, chat or model list fails.
+4. **Opening settings starts the Copilot CLI**, whichever provider is selected.
+5. **Changing the provider or base URL does not reload an open list.**
+6. **There is no setting for a CLI or Java path.** An unusual install location must be on `PATH`.
+7. **VS Code's settings tab offers only listed models.** IntelliJ also accepts a typed Copilot or
    Antigravity model ID.
 
 ## Options to review
@@ -67,9 +65,8 @@ See [Settings](../architecture/settings.md#summary) for every default and
 | --- | --- | --- |
 | Show the list first, and ask for a provider at the first review | Fixes cost 1; on the [roadmap](../../PRODUCT.md#roadmap) | Users may open a pull request they cannot review yet |
 | Check the provider again only when it changes or a review fails | Faster refreshes | A sign-out is noticed later |
-| Choose the setup reason from the engine's status, not its message text | Fixes cost 3 | Both hosts and their tests change together |
 | Ask only the selected provider for models | No unused Copilot process | The first switch to Copilot shows the fallback list for a while |
-| Add settings for CLI paths | Fixes cost 7 | The setting names a program to run, so a repository must not be able to set it |
+| Add settings for CLI paths | Fixes cost 6 | The setting names a program to run, so a repository must not be able to set it |
 
 ## Decisions
 

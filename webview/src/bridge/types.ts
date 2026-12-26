@@ -540,8 +540,9 @@ function _ensureGlobalDispatcher() {
       let decoded: unknown
       try {
         decoded = JSON.parse(payload)
-      } catch (e) {
-        console.error('[bridge] failed to parse host message:', payload, e)
+      } catch {
+        // The payload and the parser's error can both quote review text.
+        console.error('[bridge] a host message was not valid JSON')
         return
       }
       _receive(decoded)

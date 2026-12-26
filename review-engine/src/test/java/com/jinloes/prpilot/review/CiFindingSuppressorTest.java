@@ -245,10 +245,29 @@ class CiFindingSuppressorTest {
         }
 
         @Test
-        void preservesRequestChangesWhenAnyCommentRemains() {
+        void downgradesRequestChangesWhenOnlyMinorCommentsRemain() {
+            LineComment duplicate = comment("A.java", 10, "Possible null dereference on config");
+            duplicate.setSeverity("major");
+            LineComment retained = comment("B.java", 20, "Consider extracting this helper");
+            retained.setSeverity("minor");
+
+            ReviewResult result =
+                    CiFindingSuppressor.suppress(
+                            reviewWithVerdict("REQUEST_CHANGES", duplicate, retained),
+                            List.of(
+                                    annotation(
+                                            "A.java", 10, "Possible null dereference on config")));
+
+            assertThat(result.getVerdict()).isEqualTo("COMMENT");
+            assertThat(result.getLineComments()).containsExactly(retained);
+        }
+
+        @Test
+        void preservesRequestChangesWhenABlockingCommentRemains() {
             LineComment duplicate = comment("A.java", 10, "Possible null dereference on config");
             LineComment retained =
                     comment("B.java", 20, "Concurrent cache mutation corrupts shared state");
+            retained.setSeverity("blocker");
 
             ReviewResult result =
                     CiFindingSuppressor.suppress(

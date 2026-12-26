@@ -12,6 +12,7 @@ import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -149,6 +150,8 @@ public final class SemanticReviewService {
         }
     }
 
+    private static final Duration COLLECTION_BUDGET = Duration.ofSeconds(180);
+
     interface Backend {
         SourceInventoryClient.SourceCoverage collect() throws IOException, InterruptedException;
 
@@ -168,6 +171,7 @@ public final class SemanticReviewService {
         private final Path root;
         private final Backend backend;
         private final Release release;
+        private final Duration budget;
         private final List<Range> ranges = new ArrayList<>();
         private final List<String> limitations = new ArrayList<>();
         private final SemanticReviewContext context = new SemanticReviewContext();
@@ -177,6 +181,12 @@ public final class SemanticReviewService {
         private boolean failed;
 
         Execution(Path root, Backend backend, Release release, String diff) throws IOException {
+            this(root, backend, release, diff, COLLECTION_BUDGET);
+        }
+
+        Execution(Path root, Backend backend, Release release, String diff, Duration budget)
+                throws IOException {
+            this.budget = budget;
             this.root = root;
             this.backend = backend;
             this.release = release;
@@ -204,82 +214,85 @@ public final class SemanticReviewService {
         }
 
         void collect() throws IOException, InterruptedException {
-            try (Budget ignored = new Budget()) {
-                Request status = request(Operation.STATUS, null, null);
-                Snapshot readiness = backend.snapshot(status);
-                if (readiness.getStatus() != Status.ELIGIBLE)
-                    throw new IOException(
-                            "Open the exact worktree, wait for arming, manually sync all linked builds, then Retry: "
-                                    + readiness.getStatus()
-                                    + " "
-                                    + readiness.getReasons());
-                var coverage = backend.collect();
-                // Non-source and deleted files cannot become physical-authority query inputs.
-                var covered =
-                        coverage.files().stream()
-                                .map(f -> f.getPath())
-                                .collect(java.util.stream.Collectors.toSet());
-                ranges.removeIf(
-                        range -> {
-                            if (covered.contains(range.getPath())) return false;
-                            limitations.add(
-                                    "Changed path outside source coverage: " + range.getPath());
-                            return true;
-                        });
-                Snapshot snapshot = capture(coverage);
-                originalStamp = stamp(coverage, snapshot);
-                limitations.addAll(snapshot.getDeclarationLimitations());
-                StringBuilder evidence = new StringBuilder();
-                for (Range range : ranges)
-                    append(
-                            evidence,
-                            "get_file_problems",
-                            Map.of("filePath", range.getPath()),
-                            coverage,
-                            snapshot);
-                for (var declaration : snapshot.getDeclarations()) {
-                    if (!covered.contains(declaration.getPath())
-                            || ranges.stream()
-                                    .noneMatch(r -> r.getPath().equals(declaration.getPath())))
-                        throw new IOException("Declaration escaped changed covered files");
-                    limitations.add(
-                            "Native declaration column unavailable; position-based symbol info omitted.");
-                    append(
-                            evidence,
-                            "search_symbol",
-                            Map.of(
-                                    "q",
-                                    declaration.getQualifiedName(),
-                                    "include_external",
-                                    false,
-                                    "limit",
-                                    20),
-                            coverage,
-                            snapshot);
-                    append(
-                            evidence,
-                            "analyze_calls",
-                            Map.of(
-                                    "symbolFqn",
-                                    declaration.getQualifiedName(),
-                                    "analysisKind",
-                                    "INCOMING_CALLS",
-                                    "depth",
-                                    1,
-                                    "maxNodes",
-                                    100),
-                            coverage,
-                            snapshot);
-                }
-                append(evidence, "get_project_modules", Map.of(), coverage, snapshot);
-                append(evidence, "get_project_dependencies", Map.of(), coverage, snapshot);
-                compareFresh();
-                context.setEvidence(evidence.toString());
-                context.setLimitations(boundedLimitations(limitations));
+            try {
+                Budget.run(budget, this::collectEvidence);
             } catch (IOException | InterruptedException | RuntimeException failure) {
                 failed = true;
                 throw failure;
             }
+        }
+
+        private void collectEvidence() throws IOException, InterruptedException {
+            Request status = request(Operation.STATUS, null, null);
+            Snapshot readiness = backend.snapshot(status);
+            if (readiness.getStatus() != Status.ELIGIBLE)
+                throw new IOException(
+                        "Open the exact worktree, wait for arming, manually sync all linked builds, then Retry: "
+                                + readiness.getStatus()
+                                + " "
+                                + readiness.getReasons());
+            var coverage = backend.collect();
+            // Non-source and deleted files cannot become physical-authority query inputs.
+            var covered =
+                    coverage.files().stream()
+                            .map(f -> f.getPath())
+                            .collect(java.util.stream.Collectors.toSet());
+            ranges.removeIf(
+                    range -> {
+                        if (covered.contains(range.getPath())) return false;
+                        limitations.add("Changed path outside source coverage: " + range.getPath());
+                        return true;
+                    });
+            Snapshot snapshot = capture(coverage);
+            originalStamp = stamp(coverage, snapshot);
+            limitations.addAll(snapshot.getDeclarationLimitations());
+            StringBuilder evidence = new StringBuilder();
+            for (Range range : ranges)
+                append(
+                        evidence,
+                        "get_file_problems",
+                        Map.of("filePath", range.getPath()),
+                        coverage,
+                        snapshot);
+            for (var declaration : snapshot.getDeclarations()) {
+                if (!covered.contains(declaration.getPath())
+                        || ranges.stream()
+                                .noneMatch(r -> r.getPath().equals(declaration.getPath())))
+                    throw new IOException("Declaration escaped changed covered files");
+                limitations.add(
+                        "Native declaration column unavailable; position-based symbol info omitted.");
+                append(
+                        evidence,
+                        "search_symbol",
+                        Map.of(
+                                "q",
+                                declaration.getQualifiedName(),
+                                "include_external",
+                                false,
+                                "limit",
+                                20),
+                        coverage,
+                        snapshot);
+                append(
+                        evidence,
+                        "analyze_calls",
+                        Map.of(
+                                "symbolFqn",
+                                declaration.getQualifiedName(),
+                                "analysisKind",
+                                "INCOMING_CALLS",
+                                "depth",
+                                1,
+                                "maxNodes",
+                                100),
+                        coverage,
+                        snapshot);
+            }
+            append(evidence, "get_project_modules", Map.of(), coverage, snapshot);
+            append(evidence, "get_project_dependencies", Map.of(), coverage, snapshot);
+            compareFresh();
+            context.setEvidence(evidence.toString());
+            context.setLimitations(boundedLimitations(limitations));
         }
 
         private void append(
@@ -361,8 +374,8 @@ public final class SemanticReviewService {
         public synchronized void validate() throws IOException, InterruptedException {
             if (closed || failed || originalStamp == null)
                 throw new IOException("Deep execution is not valid");
-            try (Budget ignored = new Budget()) {
-                compareFresh();
+            try {
+                Budget.run(budget, this::compareFresh);
             } catch (IOException | InterruptedException | RuntimeException failure) {
                 failed = true;
                 throw failure;
@@ -441,27 +454,62 @@ public final class SemanticReviewService {
         }
     }
 
-    /**
-     * Interrupts owned blocking calls at the total budget; closing never clears caller
-     * cancellation.
-     */
-    private static final class Budget implements AutoCloseable {
-        private final java.util.concurrent.ScheduledExecutorService scheduler =
-                java.util.concurrent.Executors.newSingleThreadScheduledExecutor(
-                        r -> {
-                            Thread thread = new Thread(r, "semantic-collection-budget");
-                            thread.setDaemon(true);
-                            return thread;
-                        });
+    @FunctionalInterface
+    private interface Work {
+        void run() throws IOException, InterruptedException;
+    }
 
-        Budget() {
-            Thread owner = Thread.currentThread();
-            scheduler.schedule(owner::interrupt, 180, TimeUnit.SECONDS);
+    /**
+     * Interrupts owned blocking calls when the total budget runs out, and reports that as a
+     * failure. An interrupt means the user cancelled, which hosts do not report, so the two must
+     * stay apart.
+     */
+    private static final class Budget {
+        private final Thread owner = Thread.currentThread();
+        private boolean finished;
+        private boolean expired;
+
+        static void run(Duration limit, Work work) throws IOException, InterruptedException {
+            Budget budget = new Budget();
+            var scheduler =
+                    java.util.concurrent.Executors.newSingleThreadScheduledExecutor(
+                            r -> {
+                                Thread thread = new Thread(r, "semantic-collection-budget");
+                                thread.setDaemon(true);
+                                return thread;
+                            });
+            scheduler.schedule(budget::expire, limit.toMillis(), TimeUnit.MILLISECONDS);
+            Exception failure = null;
+            try {
+                work.run();
+            } catch (IOException | InterruptedException | RuntimeException thrown) {
+                failure = thrown;
+            } finally {
+                scheduler.shutdownNow();
+            }
+            if (budget.finish()) {
+                throw new IOException(
+                        "Collecting IntelliJ evidence took longer than "
+                                + limit.toSeconds()
+                                + " seconds. Wait until IntelliJ has finished indexing, then Retry.",
+                        failure);
+            }
+            if (failure instanceof IOException thrown) throw thrown;
+            if (failure instanceof InterruptedException thrown) throw thrown;
+            if (failure instanceof RuntimeException thrown) throw thrown;
         }
 
-        @Override
-        public void close() {
-            scheduler.shutdownNow();
+        private synchronized void expire() {
+            if (finished) return;
+            expired = true;
+            owner.interrupt();
+        }
+
+        /** Ends the budget and reports whether it ran out, clearing only its own interrupt. */
+        private synchronized boolean finish() {
+            finished = true;
+            if (expired) Thread.interrupted();
+            return expired;
         }
     }
 

@@ -48,6 +48,17 @@ describe('buildDiffFileTree', () => {
   })
 })
 
+describe('buildDiffFileNavItems', () => {
+  it('counts a comment only for a file that matches at a folder boundary', () => {
+    const items = buildDiffFileNavItems(
+      ['src/Action.java', 'src/UserAction.java'].map((path) => ({ oldPath: path, newPath: path, type: 'modify' })),
+      [{ file: 'Action.java', line: 1, type: 'issue', body: 'Handle this.' }],
+    )
+
+    expect(items.map((item) => item.commentCount)).toEqual([1, 0])
+  })
+})
+
 describe('findActiveFileIndex', () => {
   it('defaults to the first file when the next section has not reached the sticky threshold', () => {
     expect(findActiveFileIndex([120, 420, 760], 72)).toBe(0)

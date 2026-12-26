@@ -8,6 +8,11 @@ export function diffRevisions(metadata: SidecarPrDetailResult) {
     return metadata.status === 'ok' && headSha && baseSha ? { headSha, baseSha } : null;
 }
 
+export function rememberShownCommit(state: Pick<ViewState, 'shownCommits'>, key: string, commit: string | undefined) {
+    if (commit) state.shownCommits.set(key, commit);
+    else state.shownCommits.delete(key);
+}
+
 export function sameDiffRevisions(
     left: ReturnType<typeof diffRevisions> | undefined,
     right: ReturnType<typeof diffRevisions> | undefined,

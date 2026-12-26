@@ -1,4 +1,5 @@
 import type { LineComment } from '@/bridge/types'
+import { resolveDiffPath } from '@/lib/validateComments'
 
 export interface DiffFileLike {
   oldPath: string
@@ -24,9 +25,6 @@ export interface DiffFileTreeNode {
   file?: DiffFileNavItem
 }
 
-function commentMatchesPath(commentPath: string, displayPath: string): boolean {
-  return commentPath === displayPath || commentPath.endsWith(displayPath) || displayPath.endsWith(commentPath)
-}
 
 export function displayPathForFile(file: DiffFileLike): string {
   return file.newPath !== '/dev/null' ? file.newPath : file.oldPath
@@ -49,6 +47,8 @@ export function middleTruncateFileName(fileName: string, maxLength = 34): string
 }
 
 export function buildDiffFileNavItems(files: readonly DiffFileLike[], comments: readonly LineComment[]): DiffFileNavItem[] {
+  const diffPaths = files.map(displayPathForFile)
+  const commentPaths = comments.map((comment) => resolveDiffPath(comment.file, diffPaths))
   return files.map((file, index) => {
     const displayPath = displayPathForFile(file)
     return {
@@ -56,7 +56,7 @@ export function buildDiffFileNavItems(files: readonly DiffFileLike[], comments: 
       index,
       displayPath,
       status: file.type,
-      commentCount: comments.filter((comment) => commentMatchesPath(comment.file, displayPath)).length,
+      commentCount: commentPaths.filter((path) => path === displayPath).length,
       segments: displayPath.split('/').filter(Boolean),
     }
   })

@@ -1,6 +1,7 @@
 import { parseDiff } from 'react-diff-view'
 import type { ChangeData, FileData, HunkData } from 'react-diff-view'
 import type { LineComment } from '@/bridge/types'
+import { resolveDiffPath } from '@/lib/validateComments'
 
 const MAX_HUNK_CHANGES = 40
 const EXCERPT_RADIUS = 6
@@ -30,17 +31,10 @@ function newLineOf(change: ChangeData): number | undefined {
   return undefined
 }
 
-function matchesPath(candidate: string | undefined, requested: string): boolean {
-  if (!candidate) return false
-  return candidate === requested || candidate.endsWith('/' + requested) || requested.endsWith('/' + candidate)
-}
-
-function findFile(files: FileData[], requestedPath: string): FileData | null {
-  const matches = files.filter((file) => {
-    const path = file.newPath !== '/dev/null' ? file.newPath : file.oldPath
-    return matchesPath(path, requestedPath)
-  })
-  return matches.length === 1 ? matches[0] : null
+function findFile(files: FileData[], requestedPath: string): FileData | undefined {
+  const paths = files.map((file) => (file.newPath !== '/dev/null' ? file.newPath : file.oldPath))
+  const path = resolveDiffPath(requestedPath, paths)
+  return path === undefined ? undefined : files[paths.indexOf(path)]
 }
 
 function distanceToLine(hunk: HunkData, line: number): number {

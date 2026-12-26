@@ -231,6 +231,33 @@ test('SidecarClient times out one request without aborting a pending review', as
   client.dispose();
 });
 
+for (const [method, run] of [
+  ['reviews/generate', (client: SidecarClient) => client.generateReview(
+    { operationId: 'op-1' } as Parameters<SidecarClient['generateReview']>[0], () => undefined, () => undefined)],
+  ['reviews/chat', (client: SidecarClient) => client.chatReview(
+    { operationId: 'op-1' } as Parameters<SidecarClient['chatReview']>[0], () => undefined)],
+] as const) {
+  test(`SidecarClient cancels a ${method} run that it stopped waiting for`, async (t) => {
+    const harness = createSidecarHarness((called) => {
+      if (called === 'initialize') return initializeResult;
+      return called === 'reviews/cancel' ? { cancelled: true } : NO_RESPONSE;
+    });
+    const client = new SidecarClient(fakeJar, 'java', harness.spawnSidecar);
+    await client.initialize();
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+
+    const running = assert.rejects(run(client), /timed out/);
+    await new Promise((resolve) => setImmediate(resolve));
+    t.mock.timers.tick(35 * 60 * 1000);
+    await running;
+    await new Promise((resolve) => setImmediate(resolve));
+
+    assert.deepEqual(harness.requests.filter((request) => request.method === 'reviews/cancel').map((request) => request.params),
+      [{ operationId: 'op-1' }]);
+    client.dispose();
+  });
+}
+
 test('SidecarClient cannot restart after disposal', async () => {
   const harness = createSidecarHarness(() => initializeResult);
   const client = new SidecarClient(fakeJar, 'java', harness.spawnSidecar);

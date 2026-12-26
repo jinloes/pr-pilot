@@ -5,12 +5,12 @@ import { MAX_REPOSITORY_INSTRUCTIONS } from '../../bridge/validation'
 import { coverageGain, parseDiffCoverage } from '@/lib/diffCoverage'
 import { parseDiffSafely } from '@/lib/diffParse'
 import { applyReviewQualityRepairs, runReviewQualityCheck, type ReviewQualityAction, type ReviewQualityReport } from '@/lib/reviewQuality'
-import { validateComments, withoutSuggestion } from '@/lib/validateComments'
+import { isGeneralNote, validateComments, withoutSuggestion } from '@/lib/validateComments'
 import type { ExampleFixResult, VerifyResult } from '../ChatPane/structuredResult'
 import { withAttachedPatch } from '@/lib/attachPatch'
 import { clampChatHeight, EMPTY_CHAT_HEIGHT, loadChatHeight, saveChatHeight } from './chatHeight'
 import { adjacentCommentIndex, focusedIndexAfterCommentDeletion, nextCommentIndex } from './commentNavigation'
-import { diffOf, initialPaneState, resultOf, reviewReducer, validationDiffOf, type DraftPresentState, type PaneState, type Verdict } from './reviewState'
+import { diffOf, EDITABLE_KINDS, initialPaneState, resultOf, reviewReducer, validationDiffOf, type DraftPresentState, type PaneState, type Verdict } from './reviewState'
 import { emptyReviewActivity, finishReviewActivity, formatReviewActivityLabel, type ReviewActivity } from './reviewActivity'
 import { buildExampleFixPrompt, buildVerifyCommentPrompt, resolveVerifyTarget } from './verifyPrompt'
 import { publishedBodySections } from './publishBody'
@@ -292,14 +292,18 @@ export function useReviewController({
     [preflight, reviewCoverage, chunkCoverage],
   )
   const reviewCoverageGain = coverageGain(reviewCoverage, chunkCoverage)
+  const detachedComments = useMemo(
+    () => partition.orphans.filter((comment) => !isGeneralNote(comment)),
+    [partition.orphans],
+  )
   const publishSections = useMemo(
-    () => publishedBodySections(result?.lineComments ?? [], partition.orphans),
-    [result?.lineComments, partition.orphans],
+    () => publishedBodySections(result?.lineComments ?? [], detachedComments),
+    [result?.lineComments, detachedComments],
   )
   const { autosaveDirty, dispatchSave, discardPendingChanges } = useReviewAutosave({
     pr,
     state,
-    partitionOrphans: partition.orphans,
+    partitionOrphans: detachedComments,
     saving,
     submitting,
     deleting,
@@ -400,7 +404,7 @@ export function useReviewController({
 
   function handleSave() {
     if (!pr || !result) return
-    dispatchSave(pr, result, partition.orphans, false)
+    dispatchSave(pr, result, detachedComments, false)
   }
 
   function handleDelete() {
@@ -447,7 +451,7 @@ export function useReviewController({
     const needsSaveFirst = state.kind === 'reviewUnsaved' || state.kind === 'saveError' || autosaveDirty
     if (needsSaveFirst) {
       pendingSubmitRef.current = { verdict, comment }
-      dispatchSave(pr, result, partition.orphans, false)
+      dispatchSave(pr, result, detachedComments, false)
       return
     }
     setSubmitting(true)
@@ -497,7 +501,7 @@ export function useReviewController({
       updateAtOriginal(inlineToOriginal(index), withoutSuggestion)
     },
     onAddComment: (comment: LineComment) => {
-      if (state.kind !== 'draftPresent' && state.kind !== 'reviewUnsaved') return
+      if (!EDITABLE_KINDS.includes(state.kind)) return
       commentNavigatedRef.current = true
       setFocusedCommentIdx(partition.adjusted.length)
       dispatch({ type: 'addComment', comment })
@@ -584,7 +588,12 @@ export function useReviewController({
       location: commentLocation(comment),
       id,
       token,
-      contextSummary: ['draft comment', 'diff excerpt', 'PR worktree (read-only)'],
+      contextSummary: [
+        'draft comment',
+        ...chatContextSummary(pr, diff, reviewCoverage, result, ''),
+        'earlier chat, if any',
+        'PR worktree (read-only)',
+      ],
     })
   }
 
@@ -603,7 +612,7 @@ export function useReviewController({
     const comments = applyReviewQualityRepairs(result, qualityReport, [action]).lineComments
     dispatch({
       type: 'replaceComments',
-      kinds: ['draftPresent', 'reviewUnsaved', 'deleteError'],
+      kinds: EDITABLE_KINDS,
       comments,
     })
     setQualityExpanded(true)

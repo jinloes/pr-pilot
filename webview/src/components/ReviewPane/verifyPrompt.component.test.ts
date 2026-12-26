@@ -48,6 +48,15 @@ describe('buildVerifyCommentPrompt', () => {
     expect(prompt.question).not.toContain('Use only that data')
   })
 
+  it('takes the excerpt from the exact file when another path ends with the same name', () => {
+    const nested = diff.replace(/src\/auth\.ts/g, 'packages/src/auth.ts').replace(/invitedUser/g, 'otherUser')
+
+    const prompt = buildVerifyCommentPrompt(comment, `${nested}${diff}`)
+
+    expect(prompt.context).toContain('if (invitedUser) return true')
+    expect(prompt.context).not.toContain('otherUser')
+  })
+
   it('includes comment metadata and the nearest diff excerpt in the focused context', () => {
     const prompt = buildVerifyCommentPrompt(comment, diff)
 

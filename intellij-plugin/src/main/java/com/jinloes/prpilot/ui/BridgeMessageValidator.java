@@ -37,6 +37,16 @@ final class BridgeMessageValidator {
 
     private BridgeMessageValidator() {}
 
+    /** Says why {@link #isValid} refused a message, without its text: it can hold a review. */
+    static String describeRejected(JsonNode node) {
+        if (node == null || !node.isObject()) return "not an object";
+        String type = node.path("type").textValue();
+        if (type == null || !TYPES.contains(type)) return "unknown type";
+        return node.path("protocolVersion").asInt(-1) == PROTOCOL_VERSION
+                ? "\"" + type + "\" has missing or invalid fields"
+                : "\"" + type + "\" uses another protocol version";
+    }
+
     static boolean isValid(JsonNode node) {
         if (node == null
                 || !node.isObject()
@@ -84,6 +94,7 @@ final class BridgeMessageValidator {
                             && optionalText(node.get("diff"), MAX_REVIEW_DIFF)
                             && optionalBoolean(node.get("chunkedReview"))
                             && optionalBoolean(node.get("intellijAssisted"))
+                            && optionalBoolean(node.get("incremental"))
                             && optionalText(node.get("focusAreas"), 10_000)
                             && optionalText(node.get("customInstructions"), 20_000);
             case "saveRepositoryInstructions" ->
@@ -167,7 +178,8 @@ final class BridgeMessageValidator {
                 && node.isObject()
                 && boundedText(node.get("file"), 4_096)
                 && node.path("line").canConvertToInt()
-                && node.path("line").asInt() > 0
+                // Line 0 is a comment on the whole file.
+                && node.path("line").asInt() >= 0
                 && enumText(node.get("type"), Set.of("issue", "suggestion", "note"))
                 && boundedText(node.get("body"), MAX_TEXT)
                 && optionalEnum(node.get("severity"), Set.of("blocker", "major", "minor", "nit"))

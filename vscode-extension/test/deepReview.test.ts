@@ -16,6 +16,7 @@ function host() {
     let detailHook = async () => {};
     let generateHook = async () => {};
     let prepareHook = async () => {};
+    let refused = false;
     const removals: string[] = [];
     const messages: Record<string, unknown>[] = [];
     const preparation = { retainedId: '11111111-1111-4111-8111-111111111111',
@@ -30,7 +31,9 @@ function host() {
         listDeepReviews: async () => [{ id: preparation.retainedId, worktree: preparation.worktree }],
         cleanupDeepReview: async (id: string, closed: boolean) => {
             if (!closed) throw new Error('Close project first');
+            if (refused) return false;
             removals.push(id);
+            return true;
         },
         getExistingReviews: async () => '',
         getCommits: async () => ({ summary: '', closingIssueNumbers: [] }),
@@ -87,7 +90,7 @@ function host() {
     const state = { activePR: { number: 42, owner: 'acme', repo: 'widget', title: 'Test', body: '' },
         webview: { postMessage: (message: Record<string, unknown>) => messages.push(message) },
         selectionRevision: 1, generationRevision: 1, activeProviderOperation: null,
-        activeReviewResult: null, activeDiff: 'stale-client-diff', activeValidationDiff: '',
+        activeReviewResult: null, shownCommits: new Map(), activeDiff: 'stale-client-diff', activeValidationDiff: '',
         generatedReviews: new Map(), disposed: false, deepReview: new DeepReviewFlow() };
     const options = { number: 42, owner: 'acme', repo: 'widget', operationId: 'prepare-1', intellijAssisted: true };
     const resume = { ...options, operationId: 'continue-1', retainedId: preparation.retainedId, server: 'private' };
@@ -95,6 +98,7 @@ function host() {
         onDetail: (hook: () => Promise<void>) => { detailHook = hook; },
         onPrepare: (hook: () => Promise<void>) => { prepareHook = hook; },
         onGenerate: (hook: () => Promise<void>) => { generateHook = hook; },
+        refuseRemoval: () => { refused = true; },
         setHead: () => { head = 'b'.repeat(40); }, setProvider: (value: string) => { provider = value; },
         setAssistedEnabled: (value: boolean) => { assistedEnabled = value; } };
 }
@@ -202,6 +206,33 @@ test('confirmed head change does not restore the old preparation', async () => {
     await h.api.resume(h.state, h.resume);
     assert.equal(h.state.deepReview.peek(), undefined);
     assert.equal(h.calls(), 0);
+});
+
+test('actual host answers a Continue that has nothing left to continue', async () => {
+    for (const change of ['head', 'selection', 'unprepared']) {
+        const h = host();
+        if (change !== 'unprepared') await h.api.prepare(h.state, h.options);
+        if (change === 'head') { h.setHead(); await h.api.resume(h.state, h.resume); }
+        if (change === 'selection') h.state.selectionRevision++;
+        const count = h.messages.length;
+
+        await h.api.resume(h.state, { ...h.resume, operationId: 'continue-2' });
+
+        assert.equal(h.messages.length, count + 1, change);
+        assert.equal(h.messages[count].type, 'reviewError', change);
+        assert.match(String(h.messages[count].message), /prepare again/i, change);
+        assert.equal(h.calls(), 0, change);
+    }
+});
+
+test('actual host reports a refused worktree removal', async () => {
+    const h = host();
+    h.refuseRemoval();
+    await h.api.maintenance(h.state, { type: 'cleanupDeepReview', operationId: 'remove-1',
+        retainedId: h.resume.retainedId, projectClosed: true });
+    assert.equal(h.messages.length, 1);
+    assert.equal(h.messages[0].type, 'deepReviewMaintenanceError');
+    assert.match(String(h.messages[0].message), /untracked files/);
 });
 
 test('actual host never publishes a candidate after remote-head change during provider execution', async () => {

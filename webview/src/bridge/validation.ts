@@ -17,6 +17,11 @@ function isString(value: unknown, maxLength = MAX_TEXT): value is string {
   return typeof value === 'string' && value.length <= maxLength
 }
 
+/** A POSIX path, a Windows drive path, or a Windows network share. */
+function isAbsolutePath(value: unknown): value is string {
+  return isString(value, 4096) && /^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(value)
+}
+
 function isOptionalString(value: unknown, maxLength = MAX_TEXT): boolean {
   return value === undefined || isString(value, maxLength)
 }
@@ -51,7 +56,8 @@ export function isLineComment(value: unknown): value is LineComment {
   if (!isRecord(value)) return false
   return isString(value.file, 4_096)
     && Number.isInteger(value.line)
-    && (value.line as number) > 0
+    // Line 0 is a comment on the whole file.
+    && (value.line as number) >= 0
     && ['issue', 'suggestion', 'note'].includes(value.type as string)
     && isString(value.body)
     && (value.severity === undefined || ['blocker', 'major', 'minor', 'nit'].includes(value.severity as string))
@@ -183,7 +189,7 @@ export function parseIncomingMessage(value: unknown): IncomingMessage | null {
     case 'deepReviewPrepared':
       valid = isString(value.operationId, 128) && !!value.operationId
         && isString(value.retainedId, 36) && /^[0-9a-f-]{36}$/.test(value.retainedId)
-        && isString(value.worktree, 4096) && value.worktree.startsWith('/')
+        && isAbsolutePath(value.worktree)
         && isString(value.head, 64) && /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(value.head)
         && Array.isArray(value.servers) && value.servers.length > 0 && value.servers.length <= 100
         && value.servers.every(s => isString(s, 255) && s.length > 0)
@@ -193,8 +199,8 @@ export function parseIncomingMessage(value: unknown): IncomingMessage | null {
       valid = isString(value.operationId, 128) && !!value.operationId
         && Array.isArray(value.retained) && value.retained.length <= 1000
         && value.retained.every(r => isRecord(r) && isString(r.id, 36) && /^[0-9a-f-]{36}$/.test(r.id)
-          && isString(r.worktree, 4096) && r.worktree.startsWith('/')
-          && isString(r.repository, 4096) && r.repository.startsWith('/')
+          && isAbsolutePath(r.worktree)
+          && isAbsolutePath(r.repository)
           && isString(r.head, 64) && /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(r.head)
           && Number.isSafeInteger(r.createdAt) && (r.createdAt as number) > 0)
       break

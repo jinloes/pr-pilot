@@ -386,6 +386,19 @@ describe('PRList', () => {
     expect(screen.getByTestId('pr-list-notices')).toHaveTextContent('opened from a notification')
   })
 
+  it('keeps the state buttons in step with the loaded list when a notice opens a pull request', async () => {
+    const user = userEvent.setup()
+    render(<PRList />)
+    load([firstPr])
+    await user.click(screen.getByRole('radio', { name: 'closed' }))
+    load([firstPr])
+
+    hostMessage({ type: 'activatePR', source: 'notification', pr: { ...firstPr, number: 77 } })
+
+    expect(screen.getByRole('radio', { name: 'closed' })).toBeChecked()
+    expect(screen.getByRole('radio', { name: 'open' })).not.toBeChecked()
+  })
+
   it('announces unavailable review freshness for a notification-only pull request', () => {
     localStorage.setItem('pr-pilot:first-success-coach-shown', '1')
     render(<PRList />)

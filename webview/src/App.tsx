@@ -104,6 +104,13 @@ function seedDevData() {
   w.__handleMessage(JSON.stringify({ protocolVersion: BRIDGE_PROTOCOL_VERSION, type: 'prListLoaded', prs: DEV_PRS }))
 }
 
+function isSamePr(left: PR | null, right: PR): boolean {
+  return left !== null
+    && left.number === right.number
+    && left.owner === right.owner
+    && left.repo === right.repo
+}
+
 export default function App() {
   const t = useI18n()
   const [selectedPR, setSelectedPR] = useState<PR | null>(null)
@@ -148,12 +155,7 @@ export default function App() {
   }, [])
 
   const nextPrSelectionAllowed = useCallback((nextPr: PR): boolean => {
-    const currentPr = selectedPrRef.current
-    const samePr = currentPr
-      && currentPr.number === nextPr.number
-      && currentPr.owner === nextPr.owner
-      && currentPr.repo === nextPr.repo
-    if (samePr || !unsavedReviewRef.current) return true
+    if (isSamePr(selectedPrRef.current, nextPr) || !unsavedReviewRef.current) return true
     setSelectionBlockedMessage('')
     setPendingPrSelection(nextPr)
     return false
@@ -229,6 +231,11 @@ export default function App() {
     return onHostMessage((msg) => {
       if (msg.type !== 'activatePR') return
       const nextPr = msg.pr
+      if (isSamePr(selectedPrRef.current, nextPr)) {
+        // Selecting it again would cancel a running review and reload over unsaved edits.
+        if (window.innerWidth < 640) setActivePane('review')
+        return
+      }
       if (!nextPrSelectionAllowed(nextPr)) return
       selectedPrRef.current = nextPr
       setSelectedPR(nextPr)
@@ -320,7 +327,8 @@ export default function App() {
           refreshing={setupRefreshing}
           onRefresh={() => {
             setSetupRefreshing(true)
-            sendToHost({ type: 'refreshPRs', state: 'open', searchScope: 'currentRepo' })
+            // Naming no filter keeps the ones the list still shows behind this screen.
+            sendToHost({ type: 'refreshPRs' })
           }}
         />
       </main>

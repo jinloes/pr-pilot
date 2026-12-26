@@ -497,6 +497,29 @@ public class SourceInventoryClientTest {
 
         @RequiresSecureTraversal
         @Test
+        void coversTrackedSymlinksCheckedOutAsPlainFiles() throws Exception {
+            Files.createSymbolicLink(root.resolve("current"), Path.of("src"));
+            Files.createSymbolicLink(root.resolve("src/alias"), Path.of("extensionless"));
+            git(root, "add", "current", "src/alias");
+            git(root, "commit", "--quiet", "-m", "symlink fixture");
+            head = git(root, "rev-parse", "HEAD").strip();
+            Files.delete(root.resolve("current"));
+            Files.delete(root.resolve("src/alias"));
+            // The checkout GitWorktreeService makes.
+            git(root, "-c", "core.symlinks=false", "checkout", "--", "current", "src/alias");
+            assertThat(root.resolve("current")).isRegularFile();
+
+            assertThat(client().collect(root, head).files())
+                    .extracting(Hash::getPath)
+                    .containsExactly("src/alias", "src/extensionless");
+
+            Files.writeString(root.resolve("current"), "elsewhere");
+            assertThatThrownBy(() -> client().collect(root, head))
+                    .hasMessageContaining("CONTENT_MISMATCH");
+        }
+
+        @RequiresSecureTraversal
+        @Test
         void rejectsGitlinksAndFilterTransformedSourceBytes() throws Exception {
             Files.writeString(root.resolve(".gitattributes"), "src/extensionless text\n");
             Files.writeString(root.resolve("src/extensionless"), "line\r\n");

@@ -1,3 +1,5 @@
+import { GitHubOperationError } from './userFacingError';
+
 export type SetupReason = 'gh_not_installed' | 'gh_not_authenticated' | 'load_failed';
 
 /**
@@ -5,6 +7,10 @@ export type SetupReason = 'gh_not_installed' | 'gh_not_authenticated' | 'load_fa
  * Returns "load_failed" when the error is not auth/install related.
  */
 export function classifySetupAuthError(err: unknown): SetupReason {
+    if (err instanceof GitHubOperationError) {
+        if (err.status === 'not_installed') return 'gh_not_installed';
+        if (err.status === 'not_authenticated') return 'gh_not_authenticated';
+    }
     const errMsg = (err instanceof Error ? err.message : String(err)).toLowerCase();
 
     const notInstalled =

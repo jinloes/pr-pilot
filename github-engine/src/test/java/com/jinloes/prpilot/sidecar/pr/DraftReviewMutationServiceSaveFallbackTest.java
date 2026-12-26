@@ -117,7 +117,8 @@ class DraftReviewMutationServiceSaveFallbackTest extends DraftReviewMutationServ
                             "Updated",
                             "COMMENT",
                             params.lineComments(),
-                            params.orphans());
+                            params.orphans(),
+                            params.commitId());
             assertThat(service.save(changed)).isEqualTo(first);
             var decoded =
                     new DraftReviewCodec(mapper)

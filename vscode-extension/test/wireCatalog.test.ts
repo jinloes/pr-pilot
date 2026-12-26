@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'fs';
 import * as path from 'path';
 
+import { createCodeIntelligenceTools, type CodeIntelligenceBackend } from '../src/codeIntelligence';
 import { REQUIRED_CAPABILITIES } from '../src/sidecar';
 
 // The Java-side EngineCapabilityCoverageTest proves every engine capability is *reachable* over
@@ -138,4 +139,16 @@ test('review generation reuses one commit fetch for linked-issue resolution', ()
         /const commitsPromise = (?:prefetched\?\.commitsPromise \?\? )?deps\.client\(\)\.getCommits\([\s\S]*commitsPromise\.then\(\(commitContext\) =>[\s\S]*deps\.client\(\)\.getLinkedIssues\([\s\S]*commitContext\.closingIssueNumbers/,
     );
     assert.match(generateReview, /commits:\s*commits\.summary/);
+});
+
+test('the engine allows exactly the code-intelligence tools this host serves', () => {
+    const source = readSource(
+        'review-engine', 'src', 'main', 'java', 'com', 'jinloes', 'prpilot', 'review', 'HostCodeIntelligence.java');
+    const block = /TOOL_NAMES\s*=\s*List\.of\(([\s\S]*?)\);/.exec(source);
+    assert.ok(block, 'HostCodeIntelligence.TOOL_NAMES not found');
+    const allowed = [...block[1].matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+
+    const served = createCodeIntelligenceTools('/r', {} as CodeIntelligenceBackend).list().map((tool) => tool.name);
+
+    assert.deepEqual(allowed.sort(), served.sort(), 'Copilot cannot see a tool the engine does not allow');
 });

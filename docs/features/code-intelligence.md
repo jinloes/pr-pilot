@@ -48,6 +48,7 @@ even when the project is indexed. PR Pilot adds IntelliJ facts only through
 ## Constraints
 
 - The server stays local, needs a new token for each request, and never changes files.
+- Turning this on must not give the model any other MCP tool. Copilot may use these five by name.
 - The model picks paths while reading untrusted text, so every path must stay inside the checkout.
 - A lookup failure must never fail the review.
 - Every answer must say that the checkout may be at a different commit.

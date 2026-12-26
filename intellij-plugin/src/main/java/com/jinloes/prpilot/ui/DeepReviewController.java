@@ -10,6 +10,7 @@ import com.jinloes.prpilot.review.SemanticWorktreeStore;
 import com.jinloes.prpilot.services.IntellijGitHubService;
 import com.jinloes.prpilot.ui.WebviewBridgeMessages.ErrorMsg;
 import com.jinloes.prpilot.util.LogRedactor;
+import java.io.IOException;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -46,6 +47,11 @@ final class DeepReviewController {
         boolean intellijAssistedEnabled();
     }
 
+    /** Matches {@code WORKTREE_REMOVAL_REFUSED} in the VS Code host. */
+    private static final String REMOVAL_REFUSED =
+            "Git refused to remove this worktree, usually because it has changed or untracked files."
+                    + " Delete those files, or delete the folder yourself, then remove it here again.";
+
     record DeepPending(
             SemanticReviewService.Preparation preparation,
             JsonNode options,
@@ -70,7 +76,8 @@ final class DeepReviewController {
 
         List<SemanticWorktreeStore.Retained> list() throws Exception;
 
-        void cleanup(String id, boolean closed) throws Exception;
+        /** Returns false when Git refused to remove the worktree. */
+        boolean cleanup(String id, boolean closed) throws Exception;
     }
 
     record FreshDeepPr(IntellijGitHubService.PRHeadInfo head, String diff) {}
@@ -225,15 +232,14 @@ final class DeepReviewController {
                         input.path("repo").asText());
         synchronized (hostLock) {
             pending = deepPending;
-            if (host.isDisposed()
-                    || pending == null
-                    || consumedDeepOperations.contains(operationId)
+            // A repeated request was already answered. Anything else needs a reply, because the
+            // page waits for one.
+            if (host.isDisposed() || consumedDeepOperations.contains(operationId)) return;
+            if (pending == null
                     || !pending.key().equals(key)
                     || !host.isCurrentSelectionLocked(key, pending.selection())
-                    || !pending.preparation()
-                            .retainedId()
-                            .equals(input.path("retainedId").asText())) return;
-            if (pending.revision() != deepPreparationRevision
+                    || !pending.preparation().retainedId().equals(input.path("retainedId").asText())
+                    || pending.revision() != deepPreparationRevision
                     || !pending.settings().equals(settingsSupplier.get())
                     || !pending.preparation().servers().contains(server)) {
                 host.pushMessage(
@@ -315,10 +321,11 @@ final class DeepReviewController {
         background.accept(
                 () -> {
                     try {
-                        if ("cleanupDeepReview".equals(input.path("type").asText()))
-                            io.cleanup(
-                                    input.path("retainedId").asText(),
-                                    input.path("projectClosed").asBoolean());
+                        if ("cleanupDeepReview".equals(input.path("type").asText())
+                                && !io.cleanup(
+                                        input.path("retainedId").asText(),
+                                        input.path("projectClosed").asBoolean()))
+                            throw new IOException(REMOVAL_REFUSED);
                         host.pushMessage(
                                 java.util.Map.of(
                                         "type",

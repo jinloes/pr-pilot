@@ -10,6 +10,7 @@ import com.jinloes.prpilot.services.DraftRecoveryStore;
 import com.jinloes.prpilot.services.IntellijGitHubService;
 import com.jinloes.prpilot.services.PendingReviewIndex;
 import com.jinloes.prpilot.services.PendingReviewIndexNotifications;
+import com.jinloes.prpilot.services.UserFacingErrors;
 import com.jinloes.prpilot.sidecar.pr.PrDetail;
 import com.jinloes.prpilot.ui.WebviewBridgeMessages.DraftLoadedMsg;
 import com.jinloes.prpilot.ui.WebviewBridgeMessages.DraftLoadingMsg;
@@ -20,6 +21,7 @@ import com.jinloes.prpilot.util.LogRedactor;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -135,6 +137,7 @@ final class WebviewPrSelectionController {
                                                                     panel.ghSvc.loadDraftReview(
                                                                             owner, repo, number)));
 
+                            AtomicReference<Exception> diffFailure = new AtomicReference<>();
                             CompletableFuture<IntellijGitHubService.LoadedDiff> diffFuture =
                                     CompletableFuture.supplyAsync(
                                             () -> {
@@ -159,6 +162,7 @@ final class WebviewPrSelectionController {
                                                             "getPRDiff prefetch failed for {}",
                                                             key,
                                                             LogRedactor.sanitize(e));
+                                                    diffFailure.set(e);
                                                     return null;
                                                 }
                                             });
@@ -269,6 +273,11 @@ final class WebviewPrSelectionController {
                                 panel.prefetchedDiff = fetchedDiff;
                                 panel.prefetchedLocalDiffSource = localSource;
                                 panel.prefetchedReviewedRevisions = reviewedRevisions;
+                                panel.rememberShownCommit(
+                                        key,
+                                        reviewedRevisions == null
+                                                ? null
+                                                : reviewedRevisions.headSha());
                                 panel.prefetchedValidationDiff = effectiveValidationDiff;
                                 panel.prefetchedExistingReviews = fetchedReviews;
                             }
@@ -300,6 +309,12 @@ final class WebviewPrSelectionController {
                                             LogRedactor.sanitize(e));
                                 }
                                 pending = null;
+                            }
+
+                            if (pending == null && localEntry != null) {
+                                panel.reportPendingIndexMutation(
+                                        "clearing a draft GitHub no longer has",
+                                        panel.pendingIndex.remove(localEntry));
                             }
 
                             if (merged) {
@@ -340,6 +355,21 @@ final class WebviewPrSelectionController {
                                                 panel.intellijAssistedEnabled.getAsBoolean(),
                                                 panel.rememberedRepositoryInstructions(
                                                         owner, repo)));
+                                return;
+                            }
+
+                            // Without a diff every comment would look unanchored, and the next save
+                            // would move them all into the review text.
+                            if (diffFailure.get() != null) {
+                                panel.publishIfCurrentSelection(
+                                        key,
+                                        revision,
+                                        new ErrorMsg(
+                                                "reviewError",
+                                                key,
+                                                UserFacingErrors.forGitHub(
+                                                        diffFailure.get(),
+                                                        "load the pull request diff")));
                                 return;
                             }
 

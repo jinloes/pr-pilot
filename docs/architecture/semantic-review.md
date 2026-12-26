@@ -19,8 +19,9 @@ ordinary JVM with the minimal worker Jar; moving verification into the in-proces
 isolation. That external worker securely enumerates all physical leaves, proves even empty
 source-root directories, and reconciles every leaf and Git index/HEAD entry, rejects untracked
 source contamination regardless of ignored/generated status, checks Git blob bytes without
-transformations and repeats verification. Generated sources have no exemption; external module
-sources block coverage.
+transformations and repeats verification. Review worktrees check tracked symlinks out as plain files
+holding the target path, so those are accepted only when their bytes match the blob. Generated
+sources have no exemption; external module sources block coverage.
 
 Worker secure handle-relative no-follow traversal is mandatory and unsupported runtimes fail closed.
 Evidence is bounded observation, not an OS snapshot, future-use lease, Git-cleanliness assertion or
@@ -83,8 +84,11 @@ reviewer, never to a CLI skill or provider.
 
 Host callbacks bind preparation and Continue to PR selection, remote head, settings and unique
 operation identities. A stale/duplicate response, selection change or disposal cannot start or
-publish a newer operation. Readiness failures preserve setup for explicit Retry or ordinary
-fallback; cancellation does not remove a project that may still be open in an IDE.
+publish a newer operation. Hosts ignore a repeated Continue, but answer one that no longer matches
+the prepared review with an error, because the page waits for a reply. Readiness failures preserve
+setup for explicit Retry or ordinary fallback; cancellation does not remove a project that may still
+be open in an IDE. Running out of the collection time limit is a failure, not a cancellation, so it
+reaches the user.
 
 `SemanticReviewService.Execution` owns the prepared authority and its OS lease. Request models carry
 evidence, not permission to execute. The engine rechecks native snapshot and independent
@@ -109,8 +113,10 @@ Retained records survive restart; OS leases prevent another process from cleanin
 Explicit cleanup requires confirmation that the exact project is closed in every IDE, rechecks
 identity and lease state, and uses non-force Git worktree removal. Dirty/locked/uncertain trees
 remain retained: an active lease or changed identity returns an error, while a Git refusal, such as
-untracked files, returns `removed: false`, which neither host shows. Ordinary worktree cleanup cannot
-remove retained trees. Cancellation/disposal release execution ownership, not durable retention.
+untracked files, returns `removed: false`, which both hosts show as an error. When the worktree
+folder is already gone, cleanup unregisters it from Git and drops the record. Ordinary worktree
+cleanup cannot remove retained trees. Cancellation/disposal release execution ownership, not durable
+retention.
 
 Automated callback, fake-provider and archive-resource tests are separate evidence from installed
 ZIP/Boot/VSIX execution. Live clean/defect provider matrices, native import lifecycle controls and

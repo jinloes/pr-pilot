@@ -10,8 +10,9 @@
    to me** and **Authored by me**; other states are **closed** (which includes merged) and **all**.
    Changing either one, or clicking **Refresh**, runs a new search.
 2. The current repository comes from the `origin` remote in local Git files. IntelliJ looks in the
-   project folder, VS Code in the first workspace folder, and both walk up to parent folders. If none
-   is found, the list shows the user's own pull requests and says so.
+   project folder, VS Code in the first workspace folder, and both walk up to parent folders. Folders
+   made by `git worktree add` work too. If no repository is found, the list shows the user's own pull
+   requests and says so.
 3. One GitHub search asks for the 51 most recently updated matches and keeps 50. If there was a 51st,
    the list says it is showing the first 50.
 4. The engine then asks GitHub who the user is and, in one query for all rows, for each head commit
@@ -43,7 +44,9 @@ The [discovery sequence](../../diagrams/pr-discovery-sequence.md) shows every ca
 - Search rules live only in the engine, so both hosts return the same list.
 - A review status failure must not fail the list or look like "not reviewed".
 - The badge and [incremental review](incremental-review.md) must use the same "last review" rule.
-- Opening a [notification](notifications.md) must not replace a known review status with an unknown.
+- Opening a [notification](notifications.md) must not replace a known review status with an unknown,
+  or change which state button is selected.
+- Only the newest search may fill the list. A slower, older one is dropped, even when it fails.
 
 ## Costs and limits
 
@@ -56,11 +59,9 @@ The [discovery sequence](../../diagrams/pr-discovery-sequence.md) shows every ca
    branch counts, even if the pull request's own code did not change.
 6. **Each load starts one `gh` process and makes three GitHub requests.** IntelliJ adds a second
    process and one or two requests for starred repositories, needed only when no repository is found.
-7. **Linked worktrees are not recognized.** In a folder made by `git worktree add`, the list shows
-   the user's own pull requests.
-8. **The remote's host is ignored.** An `origin` on another server is searched by the same owner and
+7. **The remote's host is ignored.** An `origin` on another server is searched by the same owner and
    name on the configured GitHub.
-9. **The list never refreshes by itself**, and closing the tab forgets the scope and state.
+8. **The list never refreshes by itself**, and closing the tab forgets the scope and state.
 
 ## Options to review
 
@@ -70,7 +71,6 @@ The [discovery sequence](../../diagrams/pr-discovery-sequence.md) shows every ca
 | Sort rows by last update | The cut falls at the end of the list | The engine must also return the update time |
 | Set the repository menu only in the **Current repo** scope | Fixes cost 3 | Cross-repository scopes start longer |
 | Keep the status of rows GitHub did answer | Most badges survive one bad row | The list must show which rows are unknown |
-| Look for `config` in a worktree's common Git folder | Fixes cost 7 | More Git layouts to test |
 
 ## Decisions
 

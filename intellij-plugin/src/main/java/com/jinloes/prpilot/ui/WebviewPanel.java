@@ -190,6 +190,10 @@ public class WebviewPanel implements Disposable {
     volatile ReviewResult lastResult = null;
 
     final Map<String, GeneratedReview> generatedReviews = new ConcurrentHashMap<>();
+
+    /** Head commit of the diff last shown per PR; kept after a switch for the outgoing save. */
+    private final Map<String, String> shownCommits = new ConcurrentHashMap<>();
+
     final AtomicLong generationSequence = new AtomicLong();
     volatile long activeGenerationId;
     volatile String activeReviewOperationId;
@@ -224,6 +228,7 @@ public class WebviewPanel implements Disposable {
 
     volatile String prStateFilter = "open";
     volatile String searchScope = "currentRepo";
+    private final AtomicLong listLoads = new AtomicLong();
 
     Consumer<PullRequest> onPRSelected = pr -> {};
     Runnable onPageReady = () -> {};
@@ -311,8 +316,8 @@ public class WebviewPanel implements Disposable {
                         return semanticReviews.list();
                     }
 
-                    public void cleanup(String id, boolean closed) throws Exception {
-                        semanticReviews.cleanup(id, closed);
+                    public boolean cleanup(String id, boolean closed) throws Exception {
+                        return semanticReviews.cleanup(id, closed);
                     }
                 };
         this.claudeService = new IntellijClaudeService(project.getBasePath());
@@ -491,6 +496,16 @@ public class WebviewPanel implements Disposable {
 
     static boolean isValidIncomingMessage(JsonNode node) {
         return WebviewPanelSupport.isValidIncomingMessage(node);
+    }
+
+    void rememberShownCommit(String key, String commit) {
+        if (StringUtils.isBlank(commit)) shownCommits.remove(key);
+        else shownCommits.put(key, commit);
+    }
+
+    /** Commit whose diff the PR's comment lines refer to, or null when it is unknown. */
+    String shownCommit(String key) {
+        return shownCommits.get(key);
     }
 
     // --- selectPR ---
@@ -1073,6 +1088,22 @@ public class WebviewPanel implements Disposable {
 
     public void setOnPRSelected(Consumer<PullRequest> callback) {
         this.onPRSelected = callback;
+    }
+
+    /** One pull request search and the filters it used. */
+    record ListLoad(long id, String state, String scope) {}
+
+    ListLoad beginListLoad() {
+        return new ListLoad(listLoads.incrementAndGet(), prStateFilter, searchScope);
+    }
+
+    /**
+     * False once a newer search has started or the filters changed, so late results are dropped.
+     */
+    boolean isCurrentListLoad(ListLoad load) {
+        return load.id() == listLoads.get()
+                && load.state().equals(prStateFilter)
+                && load.scope().equals(searchScope);
     }
 
     public void setOnPageReady(Runnable callback) {

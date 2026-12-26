@@ -19,7 +19,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.regex.Pattern;
 
 /** Provides token-safe GitHub reads used by notifications and review prompt context. */
 public final class PrSupplementalService {
@@ -44,7 +43,6 @@ public final class PrSupplementalService {
                     + " pageInfo { hasNextPage endCursor }"
                     + " nodes { isResolved comments(first: 1) { nodes { fullDatabaseId } } }"
                     + " } } } }";
-    private static final Pattern SEGMENT = Pattern.compile("[A-Za-z0-9_.-]+");
 
     private final GitHubAuthService.TokenResolver tokenResolver;
     private final ApiClient client;
@@ -113,8 +111,7 @@ public final class PrSupplementalService {
         String repositoryUrl = item.path("repository_url").textValue();
         String[] parts = repositoryUrl == null ? new String[0] : repositoryUrl.split("/");
         if (parts.length < 2
-                || !SEGMENT.matcher(parts[parts.length - 2]).matches()
-                || !SEGMENT.matcher(parts[parts.length - 1]).matches()
+                || !PromptContext.validRepo(parts[parts.length - 2], parts[parts.length - 1])
                 || !item.path("number").canConvertToInt()
                 || item.path("number").intValue() < 1
                 || !item.path("title").isTextual()
@@ -442,11 +439,7 @@ public final class PrSupplementalService {
     }
 
     private static boolean validIdentity(IdentityParams params) {
-        return params.number() > 0
-                && params.owner() != null
-                && SEGMENT.matcher(params.owner()).matches()
-                && params.repo() != null
-                && SEGMENT.matcher(params.repo()).matches();
+        return params.number() > 0 && PromptContext.validRepo(params.owner(), params.repo());
     }
 
     private static String oneLine(String value, int limit) {

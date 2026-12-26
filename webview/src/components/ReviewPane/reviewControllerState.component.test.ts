@@ -40,7 +40,7 @@ describe('reviewControllerState helpers', () => {
     expect(summarizeDiffPreflight('')).toBeNull()
   })
 
-  it('prefers actual chunk coverage gains over size heuristics', () => {
+  it('recommends chunking when it adds files', () => {
     const preflight = { fileCount: 1, changedLines: 2 }
     expect(chunkRecommendation(preflight, {
       omitted: 1,

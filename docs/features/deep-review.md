@@ -20,14 +20,16 @@
    prepare again. The first try may only start tracking imports. Then the user syncs once and retries.
 7. Two proofs must agree. IntelliJ reports the project imported, indexed and saved, and a separate
    Java process matches every source file to the commit.
-8. In up to 180 seconds, the engine collects problems for 20 changed files, matches and direct callers
-   for 20 changed declarations, and the module and dependency lists, up to 64 KB in total.
+8. The engine collects problems for 20 changed files, matches and direct callers for 20 changed
+   declarations, and the module and dependency lists, up to 64 KB in total. After 180 seconds it stops
+   and says it took too long.
 9. The chosen provider reviews the worktree with that evidence in its prompt and its usual read-only
    file tools. It cannot call IntelliJ. Inherited MCP servers and the second reviewer are off.
 10. Both proofs run again before each model step and before the result is shown. If anything changed,
     the result is discarded and the panel returns with the reason.
 11. The worktree stays until the user confirms its project is closed in every IDE and removes it
-    under **Retained IntelliJ review worktrees**.
+    under **Retained IntelliJ review worktrees**. If Git refuses, for example because of untracked
+    files, the panel says so. If its folder was already deleted, only the entry is removed.
 
 **Hosts:** the steps are the same. IntelliJ runs the engine inside the IDE. VS Code uses the sidecar,
 limits preparation to 5 minutes and the review to 35, and still needs IntelliJ installed.
@@ -61,8 +63,7 @@ limits preparation to 5 minutes and the review to 35, and still needs IntelliJ i
 4. **It cannot run on Windows.** Setup needs POSIX file permissions, and the error does not say so.
 5. **Some repositories never pass:** those with submodules, source folders outside the worktree, over
    10,000 source files, or untracked files in a source folder, even ignored generated code.
-6. **Worktrees pile up.** None expire, a bad setup file is found only after one is created, and a
-   refused removal shows no error, for example when the worktree has untracked files.
+6. **Worktrees pile up.** None expire, and a bad setup file is found only after one is created.
 7. **Large diffs fit worse.** An unchunked review sends up to 1 MB instead of 250 KB, and diffs GitHub
    refuses to return cannot be used, though ordinary reviews rebuild them locally.
 

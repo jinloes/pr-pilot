@@ -119,6 +119,58 @@ class WebviewPanelDeepReviewTest {
         }
 
         @Test
+        void answersAContinueThatHasNothingLeftToContinue() throws Exception {
+            for (String change : List.of("head", "selection", "unprepared")) {
+                var f = new WebviewPanelFixture();
+                if (!change.equals("unprepared")) {
+                    f.send("generateReview", "prepare-1", Map.of("intellijAssisted", true));
+                    f.drain();
+                }
+                if (change.equals("head")) {
+                    f.head = "b".repeat(40);
+                    f.send("continueDeepReview", "continue-1", f.continuation());
+                    f.drain();
+                }
+                if (change.equals("selection")) f.field("selectionRevision", 1L);
+                int before = f.messages.size();
+
+                f.send("continueDeepReview", "continue-2", f.continuation());
+                f.drain();
+
+                assertThat(f.messages.subList(before, f.messages.size()))
+                        .as(change)
+                        .singleElement()
+                        .satisfies(
+                                message -> {
+                                    assertThat(message.path("type").asText())
+                                            .isEqualTo("reviewError");
+                                    assertThat(message.path("prKey").asText())
+                                            .isEqualTo("acme/widget#42");
+                                    assertThat(message.path("message").asText())
+                                            .contains("prepare again");
+                                });
+                assertThat(f.generations).as(change).isZero();
+            }
+        }
+
+        @Test
+        void reportsARefusedRemoval() throws Exception {
+            var f = new WebviewPanelFixture();
+            f.refuseRemoval = true;
+
+            f.send(
+                    "cleanupDeepReview",
+                    "cleanup-1",
+                    Map.of("retainedId", f.id, "projectClosed", true));
+            f.drain();
+
+            assertThat(f.messages).singleElement();
+            assertThat(f.messages.get(0).path("type").asText())
+                    .isEqualTo("deepReviewMaintenanceError");
+            assertThat(f.messages.get(0).path("message").asText()).contains("untracked files");
+        }
+
+        @Test
         void actualBridgeRejectsHeadSettingsSelectionAndDisposedChanges() throws Exception {
             for (String change : List.of("head", "settings", "selection", "disposed")) {
                 var f = new WebviewPanelFixture();

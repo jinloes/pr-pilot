@@ -295,6 +295,21 @@ public class GitWorktreeService {
         }
     }
 
+    /**
+     * Drops Git's record of a worktree whose folder is already gone, so there is nothing to delete.
+     * A missing repository took that record with it.
+     */
+    boolean forgetMissingWorktree(File repoDir, File worktreeDir) {
+        if (!repoDir.isDirectory()) return true;
+        try {
+            return !isRegisteredWorktree(repoDir, worktreeDir)
+                    || removeManagedWorktree(repoDir, worktreeDir);
+        } catch (IOException failure) {
+            log.warn("Could not check the registration of a missing worktree", failure);
+            return false;
+        }
+    }
+
     private boolean removeOrdinaryWorktree(File repoDir, File worktreeDir) {
         try {
             runGit(repoDir, 30, "worktree", "remove", "--force", worktreeDir.getAbsolutePath());

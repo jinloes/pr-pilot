@@ -102,8 +102,11 @@ public final class DraftReviewCodec {
             String type = "note";
             if (text.matches("^\\[[A-Z]+]\\s+.*")) {
                 int end = text.indexOf(']');
-                type = text.substring(1, end).toLowerCase();
-                text = text.substring(end + 1).trim();
+                String prefix = text.substring(1, end).toLowerCase();
+                if (VALID_TYPES.contains(prefix)) {
+                    type = prefix;
+                    text = text.substring(end + 1).trim();
+                }
             }
             lines.add(
                     new LineComment(
@@ -168,7 +171,8 @@ public final class DraftReviewCodec {
 
     /**
      * Encodes a summary/verdict/comment set into one versioned, reversibly encoded PR Pilot
-     * payload, plus a trailing "General Notes" section for comments with no file/line.
+     * payload, plus a trailing "General Notes" section for comments with no file or no line. A
+     * comment on a whole file names it there, because GitHub shows only that text.
      */
     String encodeBody(String summary, String verdict, List<LineComment> lineComments) {
         List<EncodedComment> encoded = new ArrayList<>();
@@ -206,7 +210,11 @@ public final class DraftReviewCodec {
                         .toList();
         if (!general.isEmpty()) {
             sb.append("\n\n**General Notes:**");
-            for (LineComment c : general) sb.append("\n- ").append(c.body());
+            for (LineComment c : general) {
+                sb.append("\n- ");
+                if (blankToNull(c.file()) != null) sb.append("`").append(c.file()).append("`: ");
+                sb.append(c.body());
+            }
         }
         return sb.toString();
     }
@@ -233,8 +241,8 @@ public final class DraftReviewCodec {
      *       {@code b/Foo.java} and {@code Foo.java} post to the same place.
      * </ul>
      *
-     * <p>The webview's chunk-merge key ({@code file|line|type|body}) intentionally differs again —
-     * it dedupes model <em>findings</em>, where the type is part of the finding's identity.
+     * <p>The review engine's chunk-merge key ({@code file|line|type|body}) intentionally differs
+     * again — it dedupes model <em>findings</em>, where the type is part of the finding's identity.
      */
     ArrayNode buildCommentArray(List<LineComment> lineComments, List<LineComment> orphans) {
         Set<String> seen = new LinkedHashSet<>();

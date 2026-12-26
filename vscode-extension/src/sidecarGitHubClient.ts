@@ -211,7 +211,7 @@ export class SidecarGitHubClient extends SidecarTransport {
         }
     }
 
-    /** Rendered language/build profile for a checkout, or empty on any failure. */
+    /** Saves the draft on `commitId`, the commit its comment lines refer to, or on the newest one when omitted. */
     async saveDraftReview(
         githubBaseUrl: string,
         owner: string,
@@ -221,10 +221,12 @@ export class SidecarGitHubClient extends SidecarTransport {
         verdict: string,
         lineComments: SidecarCommentInput[],
         orphans: SidecarCommentInput[],
+        commitId?: string,
     ): Promise<SidecarDraftReviewMutationResult> {
         return this.parseResult('save draft review', parseDraftReviewMutationResult,
             await this.request('prs/saveDraftReview', {
                 githubBaseUrl, owner, repo, number, summary, verdict, lineComments, orphans,
+                ...(commitId ? { commitId } : {}),
             }));
     }
 

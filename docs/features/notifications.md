@@ -20,7 +20,8 @@
    is not shown.
 6. **Open in PR Pilot** opens the editor tab, loads the pull request and pins it at the top of the
    list with a **From notification** badge. If the open review has unsaved edits, PR Pilot asks before
-   switching. **Open PR Pilot** on the summary only opens the tab. IntelliJ uses the first open
+   switching. If that pull request is already on screen, only the tab comes forward, so a running
+   review continues. **Open PR Pilot** on the summary only opens the tab. IntelliJ uses the first open
    project, and VS Code the window that showed the notice.
 7. Settings show the last check and any error, and offer a retry. VS Code also shows a warning after
    two failed or partly failed checks in a row, at most once every 30 minutes.
@@ -60,8 +61,6 @@ storage. It holds pull request keys only. See [Local data](../architecture/local
    processes.** The starred list is loaded again every time.
 8. **IntelliJ reports failed checks only in settings.** On first use, both sources must succeed in the
    same check before either one can announce anything.
-9. **In VS Code, opening a notice for the pull request already on screen selects it again**, which
-   cancels a running review or chat. IntelliJ only brings the tab forward.
 
 ## Options to review
 

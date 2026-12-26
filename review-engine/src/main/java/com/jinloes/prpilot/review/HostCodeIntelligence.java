@@ -24,6 +24,15 @@ public record HostCodeIntelligence(String url, String token) {
     /** MCP server name the Copilot session registers; reserved over any inherited entry. */
     static final String SERVER_NAME = "pr-pilot-code-intelligence";
 
+    /** The server's tools; matches {@code createCodeIntelligenceTools} in the VS Code host. */
+    static final List<String> TOOL_NAMES =
+            List.of(
+                    "find_references",
+                    "find_definition",
+                    "find_implementations",
+                    "type_info",
+                    "search_symbols");
+
     private static final Set<String> LOOPBACK_HOSTS = Set.of("127.0.0.1", "localhost", "[::1]");
     private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9_-]{32,256}");
     private static final int MAX_URL_LENGTH = 512;

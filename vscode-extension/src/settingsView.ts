@@ -25,7 +25,7 @@ export interface ClaudeModelOption {
     id: string;
 }
 
-/** Claude model presets. Mirrors CLAUDE_MODELS in PluginSettingsComponent. */
+/** Claude model presets. Mirrors CLAUDE_MODELS in IntelliJ's CopilotModelSelector. */
 export const CLAUDE_MODEL_OPTIONS: ClaudeModelOption[] = [
     { label: 'CLI default (unset)', id: '' },
     { label: 'Haiku — fastest', id: 'claude-haiku-4-5-20251001' },

@@ -55,6 +55,8 @@ export interface ViewState {
     activeDiff: string;
     localDiffRevisions: { headSha: string; baseSha: string } | null;
     reviewedDiffRevisions?: { headSha: string; baseSha: string } | null;
+    /** Head commit of the diff last shown per PR key; kept after a switch for the outgoing save. */
+    shownCommits: Map<string, string>;
     reviewedFile?: { token: string; commit: string };
     worktreeHead?: string;
     activeValidationDiff: string;

@@ -311,46 +311,25 @@ public class PRToolWindowFactory implements ToolWindowFactory, DumbAware {
     static void wireWebviewLoading(
             Project project, WebviewPanel webviewPanel, @NotNull Runnable afterReadyLoad) {
         webviewPanel.setOnPageReady(
-                () ->
-                        ApplicationManager.getApplication()
-                                .executeOnPooledThread(
-                                        () -> {
-                                            try {
-                                                loadAndPushPRs(
-                                                        project, webviewPanel, afterReadyLoad);
-                                            } catch (Exception e) {
-                                                log.warn(
-                                                        "Webview PR load failed",
-                                                        LogRedactor.sanitize(e));
-                                                String baseUrl =
-                                                        ApplicationManager.getApplication() != null
-                                                                ? PluginSettings.getInstance()
-                                                                        .getGithubBaseUrl()
-                                                                : "https://github.com";
-                                                SetupFailure failure =
-                                                        classifySetupFailure(e, baseUrl);
-                                                ApplicationManager.getApplication()
-                                                        .invokeLater(
-                                                                () ->
-                                                                        webviewPanel
-                                                                                .pushSetupRequired(
-                                                                                        failure
-                                                                                                .reason(),
-                                                                                        failure
-                                                                                                .detail()));
-                                            }
-                                        }));
+                () -> {
+                    WebviewPanel.ListLoad load = webviewPanel.beginListLoad();
+                    ApplicationManager.getApplication()
+                            .executeOnPooledThread(
+                                    () ->
+                                            loadAndPushPRs(
+                                                    project, webviewPanel, load, afterReadyLoad));
+                });
     }
 
     private static void loadAndPushPRs(
-            Project project, WebviewPanel webviewPanel, @NotNull Runnable afterReadyLoad) {
+            Project project,
+            WebviewPanel webviewPanel,
+            WebviewPanel.ListLoad load,
+            @NotNull Runnable afterReadyLoad) {
         try {
             IntellijGitHubService github = IntellijGitHubService.getInstance();
             IntellijGitHubService.PullRequestList result =
-                    github.listPullRequests(
-                            project.getBasePath(),
-                            webviewPanel.getPrStateFilter(),
-                            webviewPanel.getSearchScope());
+                    github.listPullRequests(project.getBasePath(), load.state(), load.scope());
             String currentRepo = result.currentRepo();
 
             List<String> starred;
@@ -377,14 +356,16 @@ public class PRToolWindowFactory implements ToolWindowFactory, DumbAware {
             ApplicationManager.getApplication()
                     .invokeLater(
                             () -> {
-                                if (webviewPanel.isDisposedForHost() || project.isDisposed()) {
+                                if (webviewPanel.isDisposedForHost()
+                                        || project.isDisposed()
+                                        || !webviewPanel.isCurrentListLoad(load)) {
                                     return;
                                 }
                                 boolean loaded =
                                         webviewPanel.loadPRs(
                                                 prs,
                                                 defaultRepo,
-                                                webviewPanel.getSearchScope(),
+                                                load.scope(),
                                                 currentRepo,
                                                 finalLimited,
                                                 result.reviewStatusAvailable(),
@@ -402,9 +383,10 @@ public class PRToolWindowFactory implements ToolWindowFactory, DumbAware {
             SetupFailure failure = classifySetupFailure(e, baseUrl);
             ApplicationManager.getApplication()
                     .invokeLater(
-                            () ->
-                                    webviewPanel.pushSetupRequired(
-                                            failure.reason(), failure.detail()));
+                            () -> {
+                                if (!webviewPanel.isCurrentListLoad(load)) return;
+                                webviewPanel.pushSetupRequired(failure.reason(), failure.detail());
+                            });
         }
     }
 }

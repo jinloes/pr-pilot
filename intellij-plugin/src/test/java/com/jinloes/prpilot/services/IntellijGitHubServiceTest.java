@@ -681,11 +681,13 @@ class IntellijGitHubServiceTest {
                             "repo",
                             1,
                             new ReviewResult("s", "COMMENT", List.of(withSuggestion, without)),
-                            List.of());
+                            List.of(),
+                            "abc");
 
             assertThat(seen.get(0).lineComments())
                     .extracting(DraftReviewMutationService.CommentInput::suggestedChange)
                     .containsExactly("  return a;", "");
+            assertThat(seen.get(0).commitId()).isEqualTo("abc");
         }
 
         @Test

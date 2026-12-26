@@ -89,6 +89,16 @@ test('validates nested review fields', () => {
   }), false);
 });
 
+test('accepts a saved comment on a whole file but not a negative line', () => {
+  const save = (line: unknown) => ({
+    ...version, type: 'saveDraft', number: 42, owner: 'acme', repo: 'platform', saveId: 1,
+    result: { summary: 'Summary', verdict: 'COMMENT', lineComments: [{ file: 'src/a.ts', line, type: 'note', body: 'Body' }] },
+  });
+  assert.equal(isValidBridgeRequest(save(0)), true);
+  assert.equal(isValidBridgeRequest(save(-1)), false);
+  assert.equal(isValidBridgeRequest(save('0')), false);
+});
+
 test('rejects draft saves without a positive correlation ID', () => {
   const base = { ...version, type: 'saveDraft', number: 42, owner: 'acme', repo: 'platform' };
   assert.equal(isValidBridgeRequest(base), false);

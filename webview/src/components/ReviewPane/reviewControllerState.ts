@@ -239,15 +239,6 @@ export function summarizeDiffPreflight(diff: string): DiffPreflight | null {
   return { fileCount: files.size, changedLines }
 }
 
-function sizeRecommendation(preflight: DiffPreflight): ChunkRecommendation {
-  if (preflight.fileCount >= 8) {
-    return { recommendChunked: true, reason: 'Many changed files.' }
-  }
-  if (preflight.changedLines >= 300) {
-    return { recommendChunked: true, reason: 'Large changed-line count.' }
-  }
-  return { recommendChunked: false, reason: 'Single-pass review is likely sufficient.' }
-}
 
 export function chunkRecommendation(
   preflight: DiffPreflight | null,
@@ -264,11 +255,10 @@ export function chunkRecommendation(
       reason: `Chunked review includes ${gain} changed file${gain === 1 ? '' : 's'} that single-pass review omits.`,
     }
   }
-  const bySize = sizeRecommendation(preflight)
-  if (!reviewCoverage) return bySize
-  return bySize.recommendChunked
-    ? { recommendChunked: true, reason: `${bySize.reason} Chunked review would not add coverage.` }
-    : { recommendChunked: false, reason: 'Chunked review would not add coverage.' }
+  return {
+    recommendChunked: false,
+    reason: reviewCoverage ? 'Chunked review would not add coverage.' : 'Single-pass review is likely sufficient.',
+  }
 }
 
 export function chatContextSummary(

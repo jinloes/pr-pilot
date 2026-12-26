@@ -69,7 +69,8 @@ IntelliJ host integration. Depends directly on `core`, `github-engine`, and `rev
   recovery, and debounced repaint scheduling (`WebviewBrowserControllerTest`).
 - `ui/WebviewPanelLifecycle.java` - Selection transitions, cancellation, and disposal.
 - `ui/WebviewPrListController.java` and `WebviewPrSelectionController.java` - PR list loading and
-  PR selection/detail loading.
+  PR selection/detail loading. Tests: `WebviewPrSelectionControllerTest` drives selection and draft
+  saves through a fake engine.
 - `ui/WebviewReviewController.java` - Review generation, streaming, and draft mutations.
 - `ui/WebviewWorktreeManager.java` - Worktree acquisition, reuse, cleanup, and per-PR Claude service
   resolution (`resolve`, behind `WebviewPanel.resolvePrClaudeService`).
@@ -86,7 +87,8 @@ IntelliJ host integration. Depends directly on `core`, `github-engine`, and `rev
 - `ui/WebviewResourceServer.java` - Local webview resource server lifecycle and path resolution.
 - `ui/WebviewPrSupport.java` - Pure PR/draft/worktree-key helpers used by the panel.
 - Tests: `WebviewPanelTest` and `WebviewPanelDeepReviewTest` (bridge-driven, sharing
-  `WebviewPanelFixture`), `WebviewPanelMessageValidationTest` (incoming-message validation),
+  `WebviewPanelFixture`), `PrListLoadingTest` (overlapping PR searches, on the threads and services
+  faked by `FakeIde`), `WebviewPanelMessageValidationTest` (incoming-message validation),
   `WebviewIncrementalReviewTest`, `WebviewPrSupportTest`, `WorktreeCoordinatorTest`,
   `WebviewResourceServerTest`.
 - `ui/HostThemeClassifier.java` - Host theme normalization.

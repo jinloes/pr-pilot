@@ -1,4 +1,5 @@
 import type { LineComment } from '../../bridge/types'
+import { isGeneralNote } from '@/lib/validateComments'
 import type { Verdict } from './reviewState'
 
 /**
@@ -30,8 +31,11 @@ export interface UnanchoredSection {
 
 /** What the engine appends below the reviewer's text when a draft is published. */
 export interface PublishedBodySections {
-  /** General Notes: comments with no file or no positive line, as `DraftReviewCodec.encodeBody` selects them. */
-  generalNotes: string[]
+  /**
+   * General Notes: comments with no file or no positive line, as `DraftReviewCodec.encodeBody`
+   * selects them. `file` is empty unless the comment is about a whole file.
+   */
+  generalNotes: Array<{ file: string; body: string }>
   /** Comments not attached inline, in the order the draft stores them. */
   unanchored: UnanchoredSection[]
   /** Comments GitHub receives as inline review comments. */
@@ -52,11 +56,10 @@ export function publishedBodySections(
 ): PublishedBodySections {
   const orphanKeys = new Set(orphans.map(commentKey))
   const generalNotes = lineComments
-    .filter((comment) => isBlank(comment.file) || comment.line <= 0)
-    .map((comment) => comment.body)
+    .filter(isGeneralNote)
+    .map(({ file, body }) => ({ file: file?.trim() ?? '', body }))
   const inlineCount = lineComments.filter((comment) =>
-    !isBlank(comment.file)
-    && comment.line > 0
+    !isGeneralNote(comment)
     && !isBlank(comment.body)
     && !orphans.includes(comment)
     && !orphanKeys.has(commentKey(comment))).length

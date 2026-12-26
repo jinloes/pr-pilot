@@ -417,7 +417,7 @@ export function ReviewFooter({
         <SubmitReviewButton
           {...submitProps}
           verdict={state.result.verdict}
-          disabled={false}
+          disabled={saving}
         />
       </div>
     )
@@ -460,7 +460,12 @@ function PublishedAlsoRegion({
           <>
             <p className="font-medium">General Notes:</p>
             <ul className="mb-2 list-disc space-y-0.5 pl-4">
-              {generalNotes.map((note, index) => <li key={`note-${index}`} className="break-words">{note}</li>)}
+              {generalNotes.map((note, index) => (
+                <li key={`note-${index}`} className="break-words">
+                  {note.file && <><span className="break-all font-mono">{note.file}</span>{' '}</>}
+                  {note.body}
+                </li>
+              ))}
             </ul>
           </>
         )}

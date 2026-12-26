@@ -4,8 +4,15 @@ import { BRIDGE_PROTOCOL_VERSION, isLineComment, isRequiredPrKey, parseIncomingM
 export const REJECTED_REVIEW_MESSAGE =
   'PR Pilot received a review it could not read. The extension and its UI may be out of sync; reload the window and generate again.'
 
-/** Messages that end a review run; losing one leaves the run spinning forever. */
-const TERMINAL_REVIEW_TYPES = new Set(['reviewResult', 'reviewError'])
+export const REJECTED_DRAFT_MESSAGE =
+  'PR Pilot received a draft review it could not read. The draft on GitHub is unchanged. Reload the window and try again.'
+
+/** Messages that end a spinner, with the error to show when one is lost. */
+const TERMINAL_MESSAGES = new Map([
+  ['reviewResult', REJECTED_REVIEW_MESSAGE],
+  ['reviewError', REJECTED_REVIEW_MESSAGE],
+  ['draftLoaded', REJECTED_DRAFT_MESSAGE],
+])
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -39,22 +46,22 @@ export function describeRejectedHostMessage(value: unknown): string {
   if (value.protocolVersion !== BRIDGE_PROTOCOL_VERSION) {
     return `"${type}": protocol version ${quoted(value.protocolVersion)}, expected ${BRIDGE_PROTOCOL_VERSION}`
   }
-  if (type === 'reviewResult') return `"${type}": ${reviewResultProblem(value.result)}`
+  if (type === 'reviewResult' || (type === 'draftLoaded' && value.result !== undefined)) return `"${type}": ${reviewResultProblem(value.result)}`
   return `"${type}": failed validation`
 }
 
 /**
- * The reviewError to dispatch in place of a rejected terminal review message, so the run ends
- * visibly instead of spinning; `null` when the rejected message would not have ended a run.
+ * The reviewError to dispatch in place of a rejected terminal message, so the run or draft load
+ * ends visibly instead of spinning; `null` when the rejected message would not have ended either.
  */
 export function fallbackForRejectedHostMessage(value: unknown): IncomingMessage | null {
-  if (!isRecord(value) || !TERMINAL_REVIEW_TYPES.has(value.type as string) || !isRequiredPrKey(value.prKey)) {
-    return null
-  }
+  if (!isRecord(value) || !isRequiredPrKey(value.prKey)) return null
+  const message = TERMINAL_MESSAGES.get(value.type as string)
+  if (message === undefined) return null
   return parseIncomingMessage({
     protocolVersion: BRIDGE_PROTOCOL_VERSION,
     type: 'reviewError',
     prKey: value.prKey,
-    message: REJECTED_REVIEW_MESSAGE,
+    message,
   })
 }

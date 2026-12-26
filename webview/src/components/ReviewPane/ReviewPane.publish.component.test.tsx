@@ -215,6 +215,7 @@ describe('publish review body', () => {
       verdict: 'COMMENT',
       lineComments: [
         { file: '', line: 1, type: 'note', body: 'Overall, tidy change.' },
+        { file: 'src/file-0.ts', line: 0, type: 'note', body: 'About the whole file.' },
         { file: 'src/file-0.ts', line: 1, type: 'issue', body: 'Inline finding.' },
         { file: 'src/missing.ts', line: 99, type: 'issue', body: 'Detached finding.' },
       ],
@@ -226,6 +227,8 @@ describe('publish review body', () => {
     expect(region).toHaveAttribute('tabindex', '0')
     expect(within(region).getByText('General Notes:')).toBeVisible()
     expect(within(region).getByText('Overall, tidy change.')).toBeVisible()
+    expect(within(region).getByText('src/file-0.ts')).toHaveClass('font-mono')
+    expect(region).toHaveTextContent('About the whole file.')
     expect(within(region).getByText('Comments not attached inline (invalid diff positions):')).toBeVisible()
     expect(within(region).getByText('src/missing.ts:99')).toHaveClass('font-mono')
     expect(region).toHaveTextContent('Detached finding.')

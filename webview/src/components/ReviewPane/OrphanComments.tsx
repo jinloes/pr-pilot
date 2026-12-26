@@ -6,6 +6,7 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { formatCommentLocation } from '@/lib/selectionLocation'
 import { cn } from '@/lib/utils'
 import { DeleteCommentContent } from '../DiffViewer/DeleteCommentContent'
 import { isSafeRelativePath, isValidEditorLine } from '../DiffViewer/diffHelpers'
@@ -152,7 +153,7 @@ function OrphanRow({
           {orphan.type}
         </span>
         <span className="font-mono text-[11px] text-muted-foreground truncate min-w-0 flex-1">
-          {orphan.file}:{orphan.line}
+          {formatCommentLocation(orphan)}
         </span>
         {!editing && ((onOpenFile && openTargetPath) || onEdit || onDelete) && (
           <div className="flex flex-wrap items-center gap-1">
@@ -210,7 +211,7 @@ function OrphanRow({
             className="diff-comment__textarea"
             value={draft}
             rows={2}
-            aria-label={`Edit unanchored comment on ${orphan.file}, line ${orphan.line}`}
+            aria-label={`Edit unanchored comment on ${formatCommentLocation(orphan, ', line ')}`}
             onChange={(event) => {
               setDraft(event.target.value)
               event.target.style.height = 'auto'

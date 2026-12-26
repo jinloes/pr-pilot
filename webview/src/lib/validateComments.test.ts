@@ -8,14 +8,15 @@ function comment(file: string, line: number, body = 'note'): LineComment {
   return { file, line, type: 'issue', body }
 }
 
-void test('validateComments keeps general notes when diff parsing fails', () => {
-  const result = validateComments('not a diff', [comment('src/Foo.ts', 12), comment('', 0, 'general note')])
+void test('validateComments lists comments with no file or line as unanchored, so they stay visible', () => {
+  const diff = ['diff --git a/src/Foo.ts b/src/Foo.ts', '--- a/src/Foo.ts', '+++ b/src/Foo.ts', '@@ -0,0 +1,1 @@', '+new', ''].join('\n')
+  const general = [comment('src/Foo.ts', 0, 'whole file'), comment('', 0, 'general note')]
 
-  assert.equal(result.adjusted.length, 1)
-  assert.equal(result.adjusted[0].file, '')
-  assert.equal(result.adjusted[0].body, 'general note')
-  assert.equal(result.orphans.length, 1)
-  assert.equal(result.orphans[0].file, 'src/Foo.ts')
+  for (const text of [diff, 'not a diff']) {
+    const result = validateComments(text, general)
+    assert.deepEqual(result.adjusted, [])
+    assert.deepEqual(result.orphans, general)
+  }
 })
 
 void test('validateComments matches a unique suffix but rejects ambiguous suffixes', () => {

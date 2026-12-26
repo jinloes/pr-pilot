@@ -44,6 +44,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 import org.apache.commons.lang3.StringUtils;
 
 /**
@@ -66,9 +67,31 @@ final class CopilotSdkRuntime {
     static final List<String> READ_ONLY_TOOLS = List.of("view", "grep", "glob");
 
     /**
-     * Built-in interactive, subagent, skill, shell, and mutating tools excluded when MCP servers
-     * are enabled (where an open {@code availableTools} allowlist is needed so MCP server tools
-     * remain visible).
+     * For sessions that inherit the user's MCP servers. A CLI too old to know the {@code mcp:}
+     * pattern hides those tools but still offers the file tools, so those keep their plain names.
+     */
+    static final List<String> READ_ONLY_AND_MCP_TOOLS = List.of("view", "grep", "glob", "mcp:*");
+
+    /**
+     * For sessions with only the host's code-intelligence server. {@code mcp:*} would also match
+     * servers the CLI loads from the user's own config, and patterns such as {@code mcp:name-*} do
+     * not work, so each tool is named.
+     */
+    static final List<String> READ_ONLY_AND_HOST_TOOLS =
+            Stream.concat(
+                            READ_ONLY_TOOLS.stream(),
+                            HostCodeIntelligence.TOOL_NAMES.stream()
+                                    .map(
+                                            tool ->
+                                                    "mcp:"
+                                                            + HostCodeIntelligence.SERVER_NAME
+                                                            + "-"
+                                                            + tool))
+                    .toList();
+
+    /**
+     * Built-in interactive, subagent, skill, shell, and mutating tools also excluded by name when
+     * MCP servers are enabled. Exclusions win over the allowlist.
      */
     static final List<String> EXCLUDED_NON_REVIEW_TOOLS = buildExcludedTools();
 
@@ -101,7 +124,7 @@ final class CopilotSdkRuntime {
             read-only checkout.
             Follow the user prompt's instructions and output format strictly; never emit \
             conversational progress updates or narration before your response.
-            Available tools: view, grep, glob (session budget: up to """
+            Available tools: view, grep, glob (session budget: up to\s"""
                     + MAX_SESSION_TOOL_CALLS
                     + """
              approved tool calls; write, shell, and network tools are disabled):
@@ -112,6 +135,12 @@ final class CopilotSdkRuntime {
             unless full-file context is needed (such as a changed .proto schema).
             - Skip searching for or re-reading repository guidance .md files already supplied in \
             <repo_guidelines>, and pace your tool budget so you finish with the required output.""";
+
+    /** The same message for sessions that can also call MCP tools. */
+    static final String READ_ONLY_AND_MCP_SYSTEM_MESSAGE =
+            READ_ONLY_SYSTEM_MESSAGE.replace(
+                    "view, grep, glob (",
+                    "view, grep, glob, and the tools of the attached MCP servers (");
 
     static final String TOOL_FREE_SYSTEM_MESSAGE =
             "You are a non-interactive pull request review engine. Follow the user prompt's"
@@ -398,6 +427,26 @@ final class CopilotSdkRuntime {
         return servers;
     }
 
+    /**
+     * The CLI loads the user's own config whatever servers a session is given, so a session that
+     * does not inherit them must also disable them.
+     */
+    private static SessionMcpOptions mcpOptions(SessionRequest request) {
+        SessionMcpOptions options = new SessionMcpOptions().setServers(mcpServers(request));
+        if (request.inheritMcp()) return options;
+        List<String> disabled =
+                new ArrayList<>(CopilotMcpConfig.configuredServerNames(request.configDir()));
+        if (request.attachesHostCodeIntelligence()) {
+            disabled.remove(HostCodeIntelligence.SERVER_NAME);
+        }
+        return options.setDisabledServers(disabled);
+    }
+
+    private static String systemMessage(SessionRequest request) {
+        if (!request.allowReadTools()) return TOOL_FREE_SYSTEM_MESSAGE;
+        return request.allowsMcp() ? READ_ONLY_AND_MCP_SYSTEM_MESSAGE : READ_ONLY_SYSTEM_MESSAGE;
+    }
+
     static CreateSessionOptions buildSessionConfig(
             SessionRequest sessionRequest, ToolBudget toolBudget, Runnable onRunawayToolLoop) {
         PermissionHandler permissionHandler =
@@ -422,10 +471,7 @@ final class CopilotSdkRuntime {
                         .setSystemMessage(
                                 new SystemMessageConfig()
                                         .setMode(SystemMessageMode.REPLACE)
-                                        .setContent(
-                                                sessionRequest.allowReadTools()
-                                                        ? READ_ONLY_SYSTEM_MESSAGE
-                                                        : TOOL_FREE_SYSTEM_MESSAGE))
+                                        .setContent(systemMessage(sessionRequest)))
                         // Never enable on-disk config discovery or custom instructions from the
                         // untrusted PR-branch worktree; trusted repo guidance comes from
                         // BaseCommitContext and trusted MCP servers are injected explicitly below.
@@ -451,7 +497,8 @@ final class CopilotSdkRuntime {
                         // Always pass an explicit map (including empty) — leaving mcpServers null
                         // lets the CLI inherit ~/.copilot/mcp-config.json even when inheritMcp is
                         // false, and read-only remote MCP tools can bypass onPermissionRequest.
-                        .setMcp(new SessionMcpOptions().setServers(mcpServers(sessionRequest)))
+                        // Some CLI versions inherit it anyway, so mcpOptions also disables it.
+                        .setMcp(mcpOptions(sessionRequest))
                         .setTools(tools);
         if (!sessionRequest.allowReadTools()) {
             tools.setAvailableTools(List.of());
@@ -460,6 +507,10 @@ final class CopilotSdkRuntime {
             tools.setAvailableTools(READ_ONLY_TOOLS);
             config.setPlugins(new SessionPluginOptions().setDirectories(List.of()));
         } else {
+            tools.setAvailableTools(
+                    sessionRequest.inheritMcp()
+                            ? READ_ONLY_AND_MCP_TOOLS
+                            : READ_ONLY_AND_HOST_TOOLS);
             tools.setExcludedTools(EXCLUDED_NON_REVIEW_TOOLS);
             if (!sessionRequest.inheritMcp()) {
                 config.setPlugins(new SessionPluginOptions().setDirectories(List.of()));

@@ -10,6 +10,7 @@ import com.microsoft.copilot.rpc.CopilotClientOptions;
 import com.microsoft.copilot.rpc.CreateSessionOptions;
 import com.microsoft.copilot.rpc.PermissionRequestResult;
 import com.microsoft.copilot.rpc.RuntimeConnection;
+import com.microsoft.copilot.rpc.SessionMcpOptions;
 import com.microsoft.copilot.rpc.SessionPermissionOptions;
 import com.microsoft.copilot.rpc.SessionToolOptions;
 import java.io.IOException;
@@ -284,6 +285,11 @@ public final class CopilotModelDiscovery {
                                                                         "Model discovery runs no tools."))))
                         .setWorkingDirectory(workingDirectory)
                         .setTools(new SessionToolOptions().setAvailableTools(List.of()))
+                        .setMcp(
+                                new SessionMcpOptions()
+                                        .setServers(Map.of())
+                                        .setDisabledServers(
+                                                CopilotMcpConfig.configuredServerNames(null)))
                         .setEnableConfigDiscovery(false);
         CopilotSession session =
                 client.createSession(config)

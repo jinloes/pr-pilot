@@ -82,7 +82,7 @@ Claude and Copilot have genuinely different capability surfaces, which is easy t
 
 | | Claude | Copilot |
 |---|---|---|
-| Tool gating | Hard allowlist (`Read Grep Glob`) | Hard allowlist (`view`, `grep`, `glob`) when MCP is off; `excludedTools` (shell/write/subagent/skill/ask_user) when MCP is on |
+| Tool gating | Hard allowlist (`Read Grep Glob`) | Hard allowlist: `view`, `grep`, `glob`, plus the named code-intelligence tools or, with inherited servers, `mcp:*`. With MCP on, `excludedTools` (shell/write/subagent/skill/ask_user) also applies and wins |
 | Approval | N/A — anything off-list is unavailable | Permission callback approves `read` (and `mcp` when elevated) up to `MAX_SESSION_TOOL_CALLS` (40), then rejects excess calls with a JSON-output nudge and aborts only if the model ignores the rejection across more than `MAX_POST_BUDGET_TOOL_TURNS` (3) subsequent turns, or makes more than `MAX_SINGLE_TURN_OVERFLOW` (50) excess calls in one turn |
 
 Temporary stream output is owner-only and deleted in `finally`; raw model output is not retained in
@@ -105,7 +105,10 @@ directory is the untrusted PR-branch worktree, and discovery would scan it for a
 process, which the SDK could launch at discovery time before any tool-call permission gate runs.
 **Always** pass `SessionMcpOptions.setServers(mcpServers)` on `CreateSessionOptions` even when the
 map is empty: leaving `mcpServers` `null` lets `copilot --server` load `~/.copilot/mcp-config.json`
-anyway, and read-only remote MCP tools can execute without triggering `onPermissionRequest`.
+anyway, and read-only remote MCP tools can execute without triggering `onPermissionRequest`. A
+session that does not inherit that file must also disable every server in it
+(`CopilotMcpConfig.configuredServerNames`) and never allow `mcp:*`. To check a new CLI version, list
+a session's tools with `getRpc().tools.getCurrentMetadata()`, which sends no prompt.
 `copilotInheritMcp` is an explicit capability elevation, but it never touches the worktree: when
 enabled, `CopilotMcpConfig.loadTrustedServers` reads MCP server definitions only from the user's own
 trusted config (`<configDir>/mcp-config.json`, default `~/.copilot`) and injects them via
@@ -128,7 +131,8 @@ The constraints:
 - **Copilot only, and only where MCP is allowed.** `CopilotSdkRuntime.mcpServers` registers the
   server as `pr-pilot-code-intelligence`, which replaces any inherited server with that name, and
   sends the token as a bearer header. Attaching it approves `mcp` permission requests even when
-  `copilotInheritMcp` is off. The server attaches to the primary pass, the critique, and chat. It
+  `copilotInheritMcp` is off, so the session allows only `HostCodeIntelligence.TOOL_NAMES`, which
+  must match the VS Code server's tools (`wireCatalog.test.ts`). The server attaches to the primary pass, the critique, and chat. It
   never attaches to passes that run with MCP disabled (supervisor follow-ups, hygiene, rules) or to
   tool-free sessions, because `CopilotExecutor.complete` forwards each pass's `allowMcp`. Claude
   keeps its strict empty MCP config, so a Claude review ignores the field. Deep review and the

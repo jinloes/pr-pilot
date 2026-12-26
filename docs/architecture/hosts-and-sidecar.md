@@ -69,8 +69,10 @@ setup/error screen with its checklist and Refresh. After a successful load, `loa
 shows an inline, dismissible PR-list banner with Retry, keeping the last results, the review pane,
 chat, and submit controls usable; `App` and `PRList` apply the same rule. Shared-engine domain
 messages and each host's error mapper preserve actionable authentication guidance. Each host picks
-the reason from the error text: `PRToolWindowFactory.classifySetupFailure` in IntelliJ and
-`classifySetupAuthError` in VS Code. The VS Code host
+the reason: `PRToolWindowFactory.classifySetupFailure` in IntelliJ reads the error text, and
+`classifySetupAuthError` in VS Code uses the engine's typed status and falls back to the text. The
+setup screen's Refresh names no state or scope, and a host then keeps the ones it last used. Each
+host also drops the result or failure of a PR search once a newer one has started. The VS Code host
 also triggers an initial `handleRefreshPRs` call immediately after the editor panel's webview is
 initialized (`initializeWebview`) so the webview never hangs on its initial loading state.
 
@@ -169,9 +171,12 @@ Keep each hand-off loud:
   the webview's run. `push` also logs undelivered webview messages.
 - The webview's `reviewResult` handler ends the run as failed if processing the result throws.
 - When bridge validation rejects a host message, the webview logs which type and (for review
-  results) which comment's enum fields failed, never bodies or paths. A rejected `reviewResult` or
-  `reviewError` is replaced by a `reviewError` telling the user to reload. The usual cause is a UI
-  older than its host, which is why the launch task restages `webview-dist`.
+  results and drafts) which comment's enum fields failed, never bodies or paths. A rejected
+  `reviewResult`, `reviewError` or `draftLoaded` is replaced by a `reviewError` telling the user to
+  reload. The usual cause is a UI older than its host, which is why the launch task restages
+  `webview-dist`.
+- A `reviewError` that arrives while the draft is loading shows **Retry**, which loads it again. It
+  must not offer generation: a draft may still be on GitHub, and a new review would replace it.
 
 ### Diagnostics keep the cause behind a user-facing error
 User-facing errors are short summaries (`vscode-extension/shared/user-facing-errors.yaml`, shared

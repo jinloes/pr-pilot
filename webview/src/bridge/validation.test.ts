@@ -32,6 +32,19 @@ void test('accepts complete rich review result messages', () => {
   assert.notEqual(parsed, null)
 })
 
+void test('accepts a loaded draft with a comment on a whole file', () => {
+  const parsed = parseIncomingMessage({
+    ...version,
+    type: 'draftLoaded',
+    prKey: 'acme/platform#42',
+    prState: 'DRAFT_PRESENT',
+    reviewId: '7',
+    result: { ...review, lineComments: [{ file: 'src/a.ts', line: 0, type: 'note', body: 'About the file' }] },
+  })
+
+  assert.notEqual(parsed, null)
+})
+
 void test('accepts absent, null, and bounded reviewer sources', () => {
   for (const sources of [undefined, null, [], ['claude-opus'], ['a', 'b', 'c', 'x'.repeat(120)]]) {
     const parsed = parseIncomingMessage({
@@ -115,7 +128,7 @@ void test('rejects malformed nested review values', () => {
   assert.equal(parseIncomingMessage({
     ...version,
     type: 'reviewResult',
-    result: { ...review, lineComments: [{ ...review.lineComments[0], line: 0 }] },
+    result: { ...review, lineComments: [{ ...review.lineComments[0], line: -1 }] },
     diff: 'diff',
   }), null)
   assert.equal(parseIncomingMessage({
@@ -375,4 +388,39 @@ void test('accepts an optional string suggested change and rejects other types',
   assert.notEqual(withSuggestion('  return a'), null)
   assert.equal(withSuggestion(3), null)
   assert.equal(withSuggestion(null), null)
+})
+
+void test('accepts absolute deep review paths from every platform, and no relative ones', () => {
+  const retained = (folder: string) => parseIncomingMessage({
+    ...version,
+    type: 'retainedDeepReviews',
+    operationId: 'list-1',
+    retained: [{
+      id: '11111111-1111-4111-8111-111111111111',
+      repository: folder,
+      worktree: folder,
+      head: 'a'.repeat(40),
+      createdAt: 1,
+    }],
+  })
+  const prepared = (worktree: string) => parseIncomingMessage({
+    ...version,
+    type: 'deepReviewPrepared',
+    prKey: 'acme/platform#42',
+    operationId: 'prepare-1',
+    retainedId: '11111111-1111-4111-8111-111111111111',
+    worktree,
+    head: 'a'.repeat(40),
+    servers: ['private'],
+    message: 'Import the project.',
+  })
+
+  for (const folder of ['/home/me/deep', 'C:\\Users\\me\\deep', 'c:/Users/me/deep', '\\\\server\\share\\deep']) {
+    assert.notEqual(retained(folder), null, folder)
+    assert.notEqual(prepared(folder), null, folder)
+  }
+  for (const folder of ['deep', './deep', 'C:deep', '\\deep']) {
+    assert.equal(retained(folder), null, folder)
+    assert.equal(prepared(folder), null, folder)
+  }
 })

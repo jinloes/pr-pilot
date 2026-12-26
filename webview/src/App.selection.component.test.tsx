@@ -64,6 +64,23 @@ describe('App pull-request transitions', () => {
     expect(screen.queryByRole('button', { name: 'Auth Guide' })).not.toBeInTheDocument()
   })
 
+  it('reloads the list the filters show after setup is fixed', async () => {
+    const user = userEvent.setup()
+    const cefQuery = vi.fn()
+    ;(window as unknown as { cefQuery?: typeof cefQuery }).cefQuery = cefQuery
+    render(<App />)
+    act(() => hostMessage({ type: 'prListLoaded', prs: [firstPr] }))
+    await user.click(screen.getByRole('radio', { name: 'closed' }))
+    act(() => hostMessage({ type: 'setupRequired', reason: 'gh_not_authenticated', detail: 'Sign in.' }))
+    cefQuery.mockClear()
+
+    await user.click(screen.getByRole('button', { name: 'Check status' }))
+
+    // Hosts keep the last state and scope when a refresh names none.
+    expect(cefQuery.mock.calls.map(([arg]) => JSON.parse(arg.request) as object))
+      .toEqual([{ protocolVersion: 1, type: 'refreshPRs' }])
+  })
+
   it('confirmed discard switches PRs without flushing the rejected edit', async () => {
     const user = userEvent.setup()
     const cefQuery = vi.fn()
@@ -97,6 +114,27 @@ describe('App pull-request transitions', () => {
     const outgoing = cefQuery.mock.calls.map(([arg]) => JSON.parse(arg.request) as { type: string; number?: number })
     expect(outgoing).toContainEqual(expect.objectContaining({ type: 'selectPR', number: 43 }))
     expect(outgoing.some((message) => message.type === 'saveDraft')).toBe(false)
+  })
+
+  it('keeps the review on screen when a notice opens the pull request already shown', async () => {
+    const user = userEvent.setup()
+    const cefQuery = vi.fn()
+    ;(window as unknown as { cefQuery?: typeof cefQuery }).cefQuery = cefQuery
+    render(<App />)
+    act(() => hostMessage({ type: 'prListLoaded', prs: [firstPr, secondPr] }))
+    await user.click(screen.getByRole('button', { name: /First pull request/ }))
+    act(() => hostMessage({ type: 'draftLoaded', prKey: 'acme/widget#42', prState: 'NO_DRAFT', diff: '' }))
+    await user.click(screen.getByRole('button', { name: 'Generate Review' }))
+    cefQuery.mockClear()
+
+    act(() => hostMessage({ type: 'activatePR', pr: { ...firstPr, title: 'Renamed' }, source: 'notification' }))
+
+    expect(cefQuery).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: /Stop generation/ })).toBeInTheDocument()
+
+    act(() => hostMessage({ type: 'activatePR', pr: secondPr, source: 'notification' }))
+    const outgoing = cefQuery.mock.calls.map(([arg]) => JSON.parse(arg.request) as { type: string; number?: number })
+    expect(outgoing).toContainEqual(expect.objectContaining({ type: 'selectPR', number: 43 }))
   })
 
   it('cancelled discard keeps the current PR selected', async () => {

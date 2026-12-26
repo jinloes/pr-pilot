@@ -189,6 +189,123 @@ describe('DiffViewer', () => {
     expect(scrollIntoViewSpy).toHaveBeenCalled()
   })
 
+  describe('row limit', () => {
+    const lines = (name: string) => Array.from({ length: 400 }, (_, index) => `+${name}${index + 1}`).join('\n')
+    const twoFileDiff = ['first', 'second'].map((name) => [
+      `diff --git a/src/${name}.ts b/src/${name}.ts`,
+      `--- a/src/${name}.ts`,
+      `+++ b/src/${name}.ts`,
+      '@@ -0,0 +1,400 @@',
+      lines(name),
+    ].join('\n')).join('\n')
+    const lateComment: LineComment = { file: 'src/second.ts', line: 390, type: 'issue', body: 'Late finding.' }
+
+    it.each([
+      ['there are no comments', []],
+      ['the first comment is beyond the limit', [lateComment]],
+    ])('draws only the first rows when %s', (_, initialComments) => {
+      render(<DiffViewer diff={twoFileDiff} comments={initialComments} focusedCommentIdx={0} commentFocusRequestId={0} />)
+
+      expect(screen.getByText('Showing 500 of 800 changed lines')).toBeVisible()
+    })
+
+    it('draws the whole diff once the reviewer moves to a comment beyond the limit', async () => {
+      const { rerender } = render(
+        <DiffViewer diff={twoFileDiff} comments={[lateComment]} focusedCommentIdx={0} commentFocusRequestId={0} />,
+      )
+      rerender(<DiffViewer diff={twoFileDiff} comments={[lateComment]} focusedCommentIdx={0} commentFocusRequestId={1} />)
+
+      await waitFor(() => expect(document.getElementById('diff-comment-0')).not.toBeNull())
+      expect(screen.queryByText(/^Showing 500 of/)).not.toBeInTheDocument()
+    })
+
+    it('draws the whole diff when Find matches a row beyond the limit', async () => {
+      render(<DiffViewer diff={twoFileDiff} comments={[]} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Find in diff' }))
+
+      fireEvent.change(screen.getByRole('textbox', { name: 'Find in diff' }), { target: { value: 'second390' } })
+
+      await waitFor(() => expect(screen.getByText('1 / 1')).toBeVisible())
+      expect(screen.queryByText(/^Showing 500 of/)).not.toBeInTheDocument()
+    })
+
+    it('keeps the limit when Find matches only drawn rows', () => {
+      render(<DiffViewer diff={twoFileDiff} comments={[]} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Find in diff' }))
+
+      fireEvent.change(screen.getByRole('textbox', { name: 'Find in diff' }), { target: { value: 'first390' } })
+
+      expect(screen.getByText('1 / 1')).toBeVisible()
+      expect(screen.getByText('Showing 500 of 800 changed lines')).toBeVisible()
+    })
+
+    it('stays on a selected file instead of jumping back to the focused comment', async () => {
+      const farDiff = `${twoFileDiff}\n${twoFileDiff.replace(/first/g, 'third').replace(/second/g, 'fourth')}`
+      render(<DiffViewer diff={farDiff} comments={[lateComment]} focusedCommentIdx={0} commentFocusRequestId={0} />)
+      scrollIntoViewSpy.mockClear()
+
+      fireEvent.click(screen.getByRole('button', { name: 'src/fourth.ts' }))
+
+      await waitFor(() => expect(document.getElementById('diff-comment-0')).not.toBeNull())
+      expect(scrollIntoViewSpy.mock.contexts.map((element: unknown) => (element as HTMLElement).dataset.filePath))
+        .toEqual(['src/fourth.ts'])
+    })
+  })
+
+  describe('files whose paths overlap', () => {
+    const file = (oldPath: string, newPath: string) => [
+      `diff --git a/${oldPath} b/${newPath}`,
+      ...(oldPath === newPath ? [] : ['similarity index 90%', `rename from ${oldPath}`, `rename to ${newPath}`]),
+      `--- a/${oldPath}`,
+      `+++ b/${newPath}`,
+      '@@ -1,1 +1,2 @@',
+      ' const kept = 1',
+      '+const added = 2',
+    ].join('\n')
+    const filesShowing = (text: string) => screen.queryAllByText(text)
+      .map((element) => element.closest<HTMLElement>('section')?.dataset.filePath)
+
+    it.each([
+      ['another path ends with it', file('app.ts', 'app.ts'), file('src/app.ts', 'src/app.ts'), 'app.ts'],
+      ['it is the old name of a renamed file', file('src/a.ts', 'src/b.ts'), file('src/a.ts', 'src/a.ts'), 'src/a.ts'],
+    ])('shows a comment only on its own file when %s', (_, first, second, target) => {
+      render(<DiffViewer diff={`${first}\n${second}`} comments={[{ file: target, line: 2, type: 'issue', body: 'Only here.' }]} />)
+
+      expect(filesShowing('Only here.')).toEqual([target])
+      expect(document.querySelectorAll('.diff-file-tree__meta')).toHaveLength(1)
+    })
+
+    it('shows comments that name one file in two ways', () => {
+      render(<DiffViewer diff={file('src/app.ts', 'src/app.ts')} comments={[
+        { file: 'src/app.ts', line: 1, type: 'issue', body: 'Full path.' },
+        { file: 'app.ts', line: 2, type: 'issue', body: 'Short path.' },
+      ]} />)
+
+      expect(filesShowing('Full path.')).toEqual(['src/app.ts'])
+      expect(filesShowing('Short path.')).toEqual(['src/app.ts'])
+    })
+  })
+
+  it('does not offer a comment on a deleted line, whose number belongs to other code', () => {
+    const replaced = [
+      'diff --git a/src/value.ts b/src/value.ts',
+      '--- a/src/value.ts',
+      '+++ b/src/value.ts',
+      '@@ -1,2 +1,2 @@',
+      '-const removed = 1',
+      ' const kept = 2',
+      '+const added = 3',
+    ].join('\n')
+    render(<DiffViewer diff={replaced} comments={[]} onAddComment={vi.fn()} />)
+
+    expect(screen.getAllByRole('button', { name: /^Add comment on/ }).map((button) => button.getAttribute('aria-label')))
+      .toEqual([
+        'Add comment on src/value.ts, old line 2',
+        'Add comment on src/value.ts, new line 1',
+        'Add comment on src/value.ts, new line 2',
+      ])
+  })
+
   it('shows an explicit empty state in the findings view', () => {
     render(<DiffViewer diff={diff} comments={[]} />)
 

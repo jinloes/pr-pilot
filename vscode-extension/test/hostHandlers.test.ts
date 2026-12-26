@@ -279,3 +279,29 @@ test('openFile opens editable workspace file first and read-only preview scheme 
     await h.api.openFile(h.state, { type: 'openFile', number: 99, owner: 'acme', repo: 'widget', file: 'src/app.ts' });
     assert.equal(h.openedDocs.length, 2, 'stale PR openFile must be ignored');
 });
+
+test('a rejected page message is logged by type and reason, never with its content', async () => {
+    const h = host();
+    let receive: (msg: unknown) => Promise<void> = async () => assert.fail('no listener was registered');
+    (h.state.webview as Record<string, unknown>).onDidReceiveMessage = (listener: typeof receive) => { receive = listener; };
+    h.api.receive(h.state);
+    const logged: unknown[] = [];
+    const warn = console.warn;
+    console.warn = (...args: unknown[]) => { logged.push(...args); };
+    try {
+        await receive({ protocolVersion: 1, type: 'saveDraft', number: 42, owner: 'acme', repo: 'widget', saveId: 1,
+            result: { summary: 'private review text', verdict: 'MAYBE', lineComments: [] } });
+        await receive({ protocolVersion: 2, type: 'submitReview', comment: 'private review text' });
+        await receive({ protocolVersion: 1, type: 'private review text' });
+        await receive('private review text');
+    } finally {
+        console.warn = warn;
+    }
+
+    assert.deepEqual(logged, [
+        '[pr-pilot] rejected a page message: "saveDraft" has missing or invalid fields',
+        '[pr-pilot] rejected a page message: "submitReview" uses another protocol version',
+        '[pr-pilot] rejected a page message: unknown type',
+        '[pr-pilot] rejected a page message: not an object',
+    ]);
+});

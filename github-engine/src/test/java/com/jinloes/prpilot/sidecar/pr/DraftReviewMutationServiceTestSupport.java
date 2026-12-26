@@ -14,6 +14,14 @@ class DraftReviewMutationServiceTestSupport {
             List<DraftReviewMutationService.CommentInput> comments,
             List<DraftReviewMutationService.CommentInput> orphans) {
         return new DraftReviewMutationService.SaveParams(
-                "https://github.com", "acme", "repo", 1, "summary", "APPROVE", comments, orphans);
+                "https://github.com",
+                "acme",
+                "repo",
+                1,
+                "summary",
+                "APPROVE",
+                comments,
+                orphans,
+                null);
     }
 }

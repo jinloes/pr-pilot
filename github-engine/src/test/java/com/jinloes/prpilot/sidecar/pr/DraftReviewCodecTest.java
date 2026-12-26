@@ -53,6 +53,19 @@ class DraftReviewCodecTest {
     }
 
     @Test
+    void importsUnknownBracketPrefixesAsPlainNotes() {
+        DraftReviewCodec.DecodedReview review =
+                codec.decode(
+                        "",
+                        List.of(
+                                new DraftReviewCodec.ApiComment(
+                                        "a.java", 2, null, "[WIP] still thinking")));
+
+        assertThat(review.lineComments().get(0).type()).isEqualTo("note");
+        assertThat(review.lineComments().get(0).body()).isEqualTo("[WIP] still thinking");
+    }
+
+    @Test
     void encodeBodyRoundTripsThroughDecode() {
         List<DraftReviewCodec.LineComment> comments =
                 List.of(
@@ -67,20 +80,30 @@ class DraftReviewCodecTest {
                                 "because",
                                 null),
                         new DraftReviewCodec.LineComment(
-                                "", 0, "note", "general note", null, null, null, null, null));
+                                "", 0, "note", "general note", null, null, null, null, null),
+                        new DraftReviewCodec.LineComment(
+                                "src/B.java",
+                                0,
+                                "note",
+                                "file note",
+                                null,
+                                null,
+                                null,
+                                null,
+                                null));
 
         String body = codec.encodeBody("overall summary", "REQUEST_CHANGES", comments);
 
         assertThat(body).startsWith("<!-- pr-pilot-review:v1:");
         assertThat(body).doesNotContain("<!-- claude-summary:", "<!-- claude-verdict:");
-        assertThat(body).contains("**General Notes:**");
-        assertThat(body).contains("- general note");
+        assertThat(body)
+                .endsWith("\n\n**General Notes:**\n- general note\n- `src/B.java`: file note");
 
         DraftReviewCodec.DecodedReview decoded = codec.decode(body, List.of());
         assertThat(decoded.summary()).isEqualTo("overall summary");
         assertThat(decoded.verdict()).isEqualTo("REQUEST_CHANGES");
         assertThat(decoded.importedFromGitHub()).isFalse();
-        assertThat(decoded.lineComments()).hasSize(2);
+        assertThat(decoded.lineComments()).isEqualTo(comments);
         assertThat(decoded.lineComments().get(0).body()).isEqualTo("fix this");
         assertThat(decoded.lineComments().get(0).severity()).isEqualTo("major");
     }

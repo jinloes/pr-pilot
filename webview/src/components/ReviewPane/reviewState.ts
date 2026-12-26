@@ -93,7 +93,7 @@ export type ReviewStateEvent =
   | { type: 'reanchorDraft' }
   | {
       type: 'replaceComments'
-      kinds: PaneState['kind'][]
+      kinds: readonly PaneState['kind'][]
       comments: LineComment[]
     }
   | { type: 'updateComment'; index: number; comment: LineComment | null }
@@ -146,9 +146,18 @@ export function resultOf(state: PaneState): ReviewResult | null {
   return null
 }
 
+/** States whose comments the page lets the reviewer change. */
+export const EDITABLE_KINDS: readonly PaneState['kind'][] = [
+  'draftPresent',
+  'reviewUnsaved',
+  'saveError',
+  'submitError',
+  'deleteError',
+]
+
 function mutateComments(
   state: PaneState,
-  kinds: PaneState['kind'][],
+  kinds: readonly PaneState['kind'][],
   mutate: (comments: LineComment[]) => LineComment[],
 ): PaneState {
   if (!kinds.includes(state.kind)) return state
@@ -229,6 +238,8 @@ export function reviewReducer(state: PaneState, event: ReviewStateEvent): PaneSt
       }
 
     case 'reviewError':
+      // A draft may still be on GitHub, so offer a reload rather than a review that would replace it.
+      if (state.kind === 'draftLoading') return { kind: 'authError', message: event.message }
       return state.kind === 'generating'
         ? {
             kind: 'error',
@@ -326,7 +337,7 @@ export function reviewReducer(state: PaneState, event: ReviewStateEvent): PaneSt
     case 'updateComment':
       return mutateComments(
         state,
-        ['draftPresent', 'reviewUnsaved', 'deleteError'],
+        EDITABLE_KINDS,
         (comments) => {
           if (event.index < 0 || event.index >= comments.length) return comments
           const next = comments.slice()
@@ -337,11 +348,7 @@ export function reviewReducer(state: PaneState, event: ReviewStateEvent): PaneSt
       )
 
     case 'addComment':
-      if (state.kind !== 'draftPresent' && state.kind !== 'reviewUnsaved') return state
-      return {
-        ...state,
-        result: { ...state.result, lineComments: [...state.result.lineComments, event.comment] },
-      }
+      return mutateComments(state, EDITABLE_KINDS, (comments) => [...comments, event.comment])
 
     default: {
       const exhaustive: never = event

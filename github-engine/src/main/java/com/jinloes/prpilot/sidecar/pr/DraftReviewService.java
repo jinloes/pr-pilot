@@ -13,11 +13,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.regex.Pattern;
 
 /** Read-only pending-review orchestration; tokens never leave the sidecar process. */
 public final class DraftReviewService {
-    private static final Pattern SEGMENT = Pattern.compile("[A-Za-z0-9_.-]+");
     static final int PAGE_SIZE = 100;
     static final int MAX_PAGES = 10;
 
@@ -42,7 +40,7 @@ public final class DraftReviewService {
     }
 
     public DraftReviewResult load(String baseUrl, String owner, String repo, int number) {
-        if (!valid(owner) || !valid(repo) || number <= 0)
+        if (!PromptContext.validRepo(owner, repo) || number <= 0)
             return DraftReviewResult.failure(
                     "invalid_request", "Pull request identity is invalid.");
         GitHubApiBase urls = GitHubApiBase.parse(baseUrl);
@@ -65,10 +63,6 @@ public final class DraftReviewService {
         DraftReviewCodec.DecodedReview review = codec.decode(pending.body(), pending.comments());
         return new DraftReviewResult(
                 "ok", "Pending review draft loaded.", pending.id(), pending.commitId(), review);
-    }
-
-    private boolean valid(String value) {
-        return value != null && SEGMENT.matcher(value).matches();
     }
 
     interface PendingReviewClient {

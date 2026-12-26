@@ -1,4 +1,5 @@
 import * as path from 'path';
+import { log } from './log';
 import type { ReviewResult } from './models';
 import {
     parseAntigravityModelsResult,
@@ -49,6 +50,7 @@ export class SidecarReviewClient extends SidecarGitHubClient {
         const value = await this.requestRaw('reviews/generate', params, {
             timeoutMs: REVIEW_REQUEST_TIMEOUT_MS,
             notificationHandlers: { onStatus, onChunk },
+            onTimeout: () => this.cancelAbandoned(params.operationId),
         });
         return this.parseResult('review generation', parseReviewResult, value);
     }
@@ -63,10 +65,18 @@ export class SidecarReviewClient extends SidecarGitHubClient {
         const value = await this.requestRaw('reviews/chat', params, {
             timeoutMs: REVIEW_REQUEST_TIMEOUT_MS,
             notificationHandlers: { onChatChunk: onChunk },
+            onTimeout: () => this.cancelAbandoned(params.operationId),
         });
         const result = parseChatResult(value);
         if (result === null) throw this.invalidResponse('chat response');
         return result;
+    }
+
+    /** Stops a run nobody waits for any more; otherwise its provider keeps working and costing. */
+    private cancelAbandoned(operationId: string): void {
+        this.cancelReview(operationId).catch((err: unknown) => {
+            log(`[sidecar] could not cancel the timed-out run: ${err instanceof Error ? err.message : String(err)}`);
+        });
     }
 
     /** Cancels only the matching review/chat operation on the sidecar. */

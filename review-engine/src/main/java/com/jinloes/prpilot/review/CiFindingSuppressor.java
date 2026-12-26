@@ -8,6 +8,7 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
@@ -81,8 +82,13 @@ public final class CiFindingSuppressor {
         log.info("Suppressed {} review comment(s) already reported by CI", dropped);
         ReviewResult result = new ReviewResult();
         result.setSummary(review.getSummary());
+        boolean stillBlocking =
+                "REQUEST_CHANGES"
+                        .equals(
+                                ReviewResultMerger.verdict(
+                                        kept.stream().filter(Objects::nonNull).toList()));
         result.setVerdict(
-                kept.isEmpty() && "REQUEST_CHANGES".equals(review.getVerdict())
+                "REQUEST_CHANGES".equals(review.getVerdict()) && !stillBlocking
                         ? "COMMENT"
                         : review.getVerdict());
         result.setLineComments(kept);

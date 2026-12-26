@@ -196,8 +196,14 @@ public final class IntellijGitHubService {
         return result;
     }
 
+    /** {@code commitId} is the commit the comment lines refer to, or null when it is unknown. */
     public SaveDraftResult saveDraftReview(
-            String owner, String repo, int number, ReviewResult review, List<LineComment> orphans)
+            String owner,
+            String repo,
+            int number,
+            ReviewResult review,
+            List<LineComment> orphans,
+            String commitId)
             throws IOException {
         DraftReviewMutationResult result =
                 engine.saveDraftReview(
@@ -211,7 +217,8 @@ public final class IntellijGitHubService {
                                 review.getLineComments().stream()
                                         .map(IntellijGitHubService::toInput)
                                         .toList(),
-                                orphans.stream().map(IntellijGitHubService::toInput).toList()));
+                                orphans.stream().map(IntellijGitHubService::toInput).toList(),
+                                commitId));
         requireOk(result.status(), result.message());
         return new SaveDraftResult(result.reviewId(), result.commentsDropped());
     }

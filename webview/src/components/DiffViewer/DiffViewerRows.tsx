@@ -44,6 +44,7 @@ import {
   isDeletedDiffFile,
   isSafeRelativePath,
   isValidEditorLine,
+  matchesSearch,
   newLineOf,
   oldLineOf,
   type LineCommentMap,
@@ -280,15 +281,16 @@ function HunkRows({
         const lineComments = newLine !== undefined ? (comments.get(newLine) ?? []) : []
         const clickableLine = newLine ?? oldLine
         const rowId = `${change.type}:${oldLine ?? 'na'}:${newLine ?? 'na'}:${i}`
-        const canAddOldLineComment = onLineClick && oldLine !== undefined && clickableLine !== undefined
-        const canAddNewLineComment = onLineClick && newLine !== undefined && clickableLine !== undefined
+        // Comments are stored with a new-side line only, so a deleted line has no place to attach one.
+        const canAddNewLineComment = onLineClick && newLine !== undefined
+        const canAddOldLineComment = canAddNewLineComment && oldLine !== undefined
         const handleAddComment = () => {
-          if (onLineClick && clickableLine !== undefined) onLineClick({ line: clickableLine, rowId })
+          if (onLineClick && newLine !== undefined) onLineClick({ line: newLine, rowId })
         }
         return (
           <Fragment key={i}>
             <tr
-              className={cn(`diff-line diff-line--${change.type}`, searchQuery && change.content.toLowerCase().includes(searchQuery.toLowerCase()) && 'diff-line--search-match')}
+              className={cn(`diff-line diff-line--${change.type}`, searchQuery && matchesSearch(change, searchQuery) && 'diff-line--search-match')}
               data-line={clickableLine}
               data-line-side={newLine !== undefined ? 'new' : 'old'}
             >

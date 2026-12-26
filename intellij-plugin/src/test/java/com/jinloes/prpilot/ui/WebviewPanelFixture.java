@@ -25,6 +25,7 @@ final class WebviewPanelFixture implements DeepReviewController.DeepReviewIo {
     String settings = "claude";
     boolean assistedEnabled = true;
     boolean failRefresh;
+    boolean refuseRemoval;
     int generations;
     final List<Runnable> jobs = new ArrayList<>();
     final List<com.fasterxml.jackson.databind.JsonNode> messages = new ArrayList<>();
@@ -107,8 +108,10 @@ final class WebviewPanelFixture implements DeepReviewController.DeepReviewIo {
         return List.of(new SemanticWorktreeStore.Retained(id, fixtureRepo, fixtureDeep, head, 1));
     }
 
-    public void cleanup(String retainedId, boolean closed) {
+    public boolean cleanup(String retainedId, boolean closed) {
         assertThat(closed).isTrue();
+        if (refuseRemoval) return false;
         removals.add(retainedId);
+        return true;
     }
 }

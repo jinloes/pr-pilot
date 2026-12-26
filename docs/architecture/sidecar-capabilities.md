@@ -95,7 +95,8 @@ On the VS Code side, `SidecarClient` correlates notifications to their request v
 `requestRaw` accepts an optional per-call timeout (`REVIEW_REQUEST_TIMEOUT_MS`, 35 minutes, since a
 real review/chat CLI invocation can legitimately run far longer than the default 60s RPC timeout)
 and optional notification handlers, cleaned up on both success and failure paths. A request timeout
-is scoped to that request and must not stop the child or reject unrelated work; only transport-fatal
+is scoped to that request and must not stop the child or reject unrelated work, but a timed-out
+review or chat is cancelled through `reviews/cancel` so its provider stops. Only transport-fatal
 events such as process exit, malformed framing, or a failed stdin write invalidate the process and
 fail every pending request. GitHub RPC contracts and host wiring live in
 [github-rpc.md](github-rpc.md).

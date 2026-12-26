@@ -473,6 +473,29 @@ class GitWorktreeServiceTest {
         }
 
         @Test
+        void forgetsOnlyAWorktreeWhoseFolderIsGone() throws Exception {
+            service.createWorktree(repoDir, "main", headSha(repoDir), worktreeDir);
+            File registration = worktreeDir.getCanonicalFile();
+            FileUtils.deleteDirectory(worktreeDir);
+
+            assertThat(service.forgetMissingWorktree(repoDir, worktreeDir)).isTrue();
+            assertThat(registeredWorktrees(repoDir)).doesNotContain(registration);
+            assertThat(service.forgetMissingWorktree(repoDir, worktreeDir)).isTrue();
+
+            FileUtils.deleteDirectory(repoDir);
+            assertThat(service.forgetMissingWorktree(repoDir, worktreeDir)).isTrue();
+        }
+
+        @Test
+        void keepsTheRegistrationWhenGitCannotBeAsked() {
+            File notARepository = new File(repoDir, "plain");
+            assertThat(notARepository.mkdir()).isTrue();
+            assertThat(new File(repoDir, ".git").renameTo(new File(repoDir, "moved"))).isTrue();
+
+            assertThat(service.forgetMissingWorktree(notARepository, worktreeDir)).isFalse();
+        }
+
+        @Test
         void reportsGitRemovalFailure() {
             class FailingGitService extends GitWorktreeService {
                 @Override

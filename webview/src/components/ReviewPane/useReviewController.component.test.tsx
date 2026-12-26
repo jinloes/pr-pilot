@@ -175,6 +175,92 @@ describe('useReviewController', () => {
     }
   })
 
+  it('lists a comment on a whole file as unanchored and sends it only as a general note', () => {
+    const host = vi.fn()
+    ;(window as unknown as { cefQuery?: typeof host }).cefQuery = host
+    const { result } = renderHook(() => useReviewController({ pr }))
+    const fileComment = { file: 'src/value.ts', line: 0, type: 'note', body: 'About the file.' }
+    const detached = { file: 'src/value.ts', line: 90, type: 'note', body: 'Detached.' }
+    act(() => hostMessage({
+      type: 'draftLoaded', prKey: 'acme/widget#42', prState: 'DRAFT_PRESENT', reviewId: '1', diff,
+      result: { ...review, lineComments: [fileComment, detached] },
+    }))
+
+    expect(result.current.model.orphanComments).toEqual([fileComment, detached])
+    expect(result.current.model.publishSections).toMatchObject({
+      generalNotes: [{ file: 'src/value.ts', body: 'About the file.' }],
+      unanchored: [{ file: 'src/value.ts', line: 90, body: 'Detached.' }],
+    })
+
+    act(() => result.current.actions.save())
+    expect(outgoingMessages(host).find((message) => message.type === 'saveDraft')).toMatchObject({
+      result: { lineComments: [fileComment, detached] },
+      orphans: [detached],
+    })
+  })
+
+  describe('comment changes after a failed request', () => {
+    const prKey = 'acme/widget#42'
+    const edits = {
+      edit: (controller: ReturnType<typeof useReviewController>) =>
+        controller.actions.editCommentHandlers.onEditComment(0, 'Changed later.'),
+      add: (controller: ReturnType<typeof useReviewController>) =>
+        controller.actions.editCommentHandlers.onAddComment({ ...review.lineComments[0], body: 'Changed later.' }),
+    }
+
+    function failedDraft(failure: 'save' | 'submit') {
+      vi.useFakeTimers()
+      const host = vi.fn()
+      ;(window as unknown as { cefQuery?: typeof host }).cefQuery = host
+      const onDirtyStateChange = vi.fn()
+      const { result } = renderHook(() => useReviewController({ pr, onDirtyStateChange }))
+      act(() => hostMessage({ type: 'draftLoaded', prKey, prState: 'DRAFT_PRESENT', reviewId: '1', result: review, diff }))
+      if (failure === 'save') {
+        act(() => result.current.actions.save())
+        const saveId = outgoingMessages(host).find((message) => message.type === 'saveDraft')?.saveId
+        act(() => hostMessage({ type: 'draftSaveError', prKey, saveId, message: 'Failed' }))
+      } else {
+        act(() => result.current.actions.submit('COMMENT', 'Body'))
+        act(() => hostMessage({ type: 'reviewSubmitError', prKey, message: 'Failed' }))
+      }
+      host.mockClear()
+      const mutations = () => outgoingMessages(host).filter(({ type }) => type === 'saveDraft' || type === 'submitReview')
+      return { mutations, result, onDirtyStateChange }
+    }
+
+    it.each(['edit', 'add'] as const)('sends an %s made after a failed save with Retry Save', (change) => {
+      const { mutations, result } = failedDraft('save')
+
+      act(() => edits[change](result.current))
+      act(() => result.current.actions.save())
+
+      expect(JSON.stringify(mutations())).toContain('Changed later.')
+    })
+
+    it.each(['edit', 'add'] as const)('saves an %s made after a failed submit before submitting again', (change) => {
+      const { mutations, result, onDirtyStateChange } = failedDraft('submit')
+
+      act(() => edits[change](result.current))
+      expect(onDirtyStateChange).toHaveBeenLastCalledWith(true)
+      act(() => result.current.actions.submit('COMMENT', 'Body'))
+
+      expect(mutations().map((message) => message.type)).toEqual(['saveDraft'])
+      expect(JSON.stringify(mutations())).toContain('Changed later.')
+      const { saveId } = mutations()[0]
+      act(() => hostMessage({ type: 'draftSaved', prKey, saveId, reviewId: '2', commentsDropped: false }))
+      expect(mutations().map((message) => message.type)).toEqual(['saveDraft', 'submitReview'])
+    })
+
+    it('submits again without saving when nothing changed after a failed submit', () => {
+      const { mutations, result } = failedDraft('submit')
+
+      act(() => { vi.advanceTimersByTime(60_000) })
+      act(() => result.current.actions.submit('COMMENT', 'Body'))
+
+      expect(mutations().map((message) => message.type)).toEqual(['submitReview'])
+    })
+  })
+
   it('clears a mutation watchdog when the host acknowledges the operation', () => {
     vi.useFakeTimers()
     const cefQuery = vi.fn()
@@ -499,6 +585,14 @@ describe('useReviewController', () => {
 
     act(() => result.current.actions.suggestFixComment(review.lineComments[0]))
     expect(result.current.model.pendingChatMessage?.displayText).toBe('Suggest a fix for src/value.ts:1')
+    expect(result.current.model.pendingChatMessage?.contextSummary).toEqual([
+      'draft comment',
+      'PR title/body',
+      'diff',
+      'generated review',
+      'earlier chat, if any',
+      'PR worktree (read-only)',
+    ])
 
     act(() => result.current.actions.verifyComment({ file: '', line: 1, type: 'note', body: 'General note.' }))
     expect(result.current.model.pendingChatMessage?.displayText).toBe('Verify draft comment')

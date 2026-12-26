@@ -8,6 +8,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class RepoDetectorTest {
     private final RepoDetector detector = new RepoDetector();
@@ -67,6 +69,37 @@ class RepoDetectorTest {
 
         assertThat(result.status()).isEqualTo(DetectStatus.FOUND);
         assertThat(result.repository()).isEqualTo(new RepositoryId("acme", "widgets"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void readsTheMainRepositoryConfigFromAFolderMadeByGitWorktreeAdd(
+            boolean relative, @TempDir Path root) throws IOException {
+        Path mainGitDir = root.resolve("main/.git");
+        writeConfig(mainGitDir, "https://github.com/acme/widgets.git");
+        Path linkedGitDir = Files.createDirectories(mainGitDir.resolve("worktrees/feature"));
+        Files.writeString(
+                linkedGitDir.resolve("commondir"),
+                (relative ? "../.." : mainGitDir.toAbsolutePath()) + "\n");
+        Path worktree = Files.createDirectories(root.resolve("feature"));
+        Files.writeString(worktree.resolve(".git"), "gitdir: " + linkedGitDir + "\n");
+
+        DetectResult result = detector.detect(worktree.toString());
+
+        assertThat(result.status()).isEqualTo(DetectStatus.FOUND);
+        assertThat(result.repository()).isEqualTo(new RepositoryId("acme", "widgets"));
+    }
+
+    @Test
+    void reportsAMissingConfigWhenTheCommonDirectoryIsUnusable(@TempDir Path root)
+            throws IOException {
+        Path gitDir = Files.createDirectories(root.resolve(".git"));
+        for (String commonDir : new String[] {"", "../missing", "\0"}) {
+            Files.writeString(gitDir.resolve("commondir"), commonDir);
+
+            assertThat(detector.detect(root.toString()).status())
+                    .isEqualTo(DetectStatus.CONFIG_MISSING);
+        }
     }
 
     @Test

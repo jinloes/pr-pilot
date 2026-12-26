@@ -307,7 +307,7 @@ export class SidecarTransport {
     protected requestRaw(
         method: string,
         params: unknown,
-        options?: { timeoutMs?: number; notificationHandlers?: NotificationHandlers },
+        options?: { timeoutMs?: number; notificationHandlers?: NotificationHandlers; onTimeout?: () => void },
     ): Promise<unknown> {
         const child = this.child;
         if (!child) {
@@ -327,6 +327,7 @@ export class SidecarTransport {
                 );
                 log(`[sidecar] request "${method}" timed out after ${timeoutMs} ms`);
                 this.failPending(id, failure);
+                options?.onTimeout?.();
             }, timeoutMs);
             this.pending.set(id, {
                 resolve: (value) => { clearTimeout(timer); this.notificationHandlers.delete(id); resolve(value); },

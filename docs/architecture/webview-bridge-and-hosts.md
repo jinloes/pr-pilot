@@ -32,9 +32,13 @@ dispatching handlers (`BridgeMessageValidator` in IntelliJ, `bridgeValidation.ts
 including PR identity, enums, nested review/comment shapes, booleans, collection sizes, and text
 bounds. The webview validates every host-to-webview payload in `bridge/validation.ts` before
 fan-out. Unknown versions/types and malformed nested payloads are rejected instead of reaching
-business logic. Optional wire fields are omitted rather than serialized as `null`; IntelliJ
+business logic. Both sides log a rejected message by type and reason only, because its content can
+hold review text. Optional wire fields are omitted rather than serialized as `null`; IntelliJ
 serializes bridge comments through strict MapStruct DTO mapping and omits absent rich metadata
-rather than emitting invalid empty enum values.
+rather than emitting invalid empty enum values. A comment with line `0` is about the whole file. All
+three validators accept it, the page lists it as unanchored, and `isGeneralNote` keeps it out of the
+`orphans` sent on save because the engine already publishes it under General Notes, with its file
+name.
 
 ### PR chat scope
 Chat is available after PR selection, before and after review generation. Hosts send a structured
@@ -72,7 +76,8 @@ selected PR cannot repaint or submit against the current PR. When adding a new P
 message, include the same `prKey` in both hosts. Host-driven selection changes that originate
 outside the list (for example, background notifications) use a separate `activatePR` message
 carrying the full PR DTO so the app can honor its unsaved-review confirmation flow before sending
-the normal `selectPR` request back to the host.
+the normal `selectPR` request back to the host. For the PR already on screen the app sends nothing,
+because selecting it again would cancel a running review.
 
 Draft mutations are serialized per host view and bind the pending review ID to its full `prKey`.
 Selection revisions prevent late loads/saves/generation results from installing state after a PR

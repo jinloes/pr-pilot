@@ -27,7 +27,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Shared provider-neutral review pipeline used by every host. Optional supervision is bounded to
- * one tool-free prioritization call and one targeted read-only follow-up. An optional second
+ * one tool-free prioritization call, one read-only follow-up on the hunks it picks, and {@link
+ * #MAX_FILE_FOLLOW_UPS} follow-ups on files the first pass never mentioned. An optional second
  * reviewer runs the primary pass concurrently on another model from the selected provider; its
  * findings are merged and cross-validated by the final critique.
  */
@@ -881,7 +882,7 @@ public final class ReviewPipelineService {
                 merged = ReviewResultMerger.merge(merged, followUp.review());
             } catch (InterruptedException interrupted) {
                 throw interrupted;
-            } catch (IOException exception) {
+            } catch (IOException | IllegalArgumentException exception) {
                 log.warn("Targeted review follow-up failed; keeping the review so far", exception);
                 failedFollowUps++;
             }

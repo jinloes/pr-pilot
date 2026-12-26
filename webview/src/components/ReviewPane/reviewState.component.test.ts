@@ -126,9 +126,15 @@ describe('reviewReducer host transitions', () => {
     },
     {
       name: 'records a review error',
-      state: { kind: 'draftLoading' },
+      state: { kind: 'noDraft' },
       event: { type: 'reviewError', message: 'Generation failed.' },
       expectedKind: 'error',
+    },
+    {
+      name: 'offers a reload, not a new review, when the draft could not be loaded',
+      state: { kind: 'draftLoading' },
+      event: { type: 'reviewError', message: 'Could not load the pending review.' },
+      expectedKind: 'authError',
     },
     {
       name: 'acknowledges a draft save',
@@ -274,6 +280,22 @@ describe('reviewReducer comment outcomes', () => {
       type: 'addComment',
       comment,
     })).toEqual({ kind: 'idle' })
+  })
+
+  it.each<{ kind: PaneState['kind']; event: ReviewStateEvent; expectedKind: PaneState['kind'] }>([
+    { kind: 'saveError', event: { type: 'saveError', message: 'Failed.' }, expectedKind: 'saveError' },
+    { kind: 'submitError', event: { type: 'reviewSubmitError', message: 'Failed.' }, expectedKind: 'submitError' },
+    { kind: 'deleteError', event: { type: 'draftDeleteError', message: 'Failed.', draft }, expectedKind: 'draftPresent' },
+  ])('keeps comment changes made after $kind', ({ event, expectedKind }) => {
+    const errored = reviewReducer(draft, event)
+
+    const edited = reviewReducer(errored, { type: 'updateComment', index: 0, comment: { ...comment, body: 'Edited.' } })
+    expect(edited.kind).toBe(expectedKind)
+    expect(resultOf(edited)?.lineComments.map((entry) => entry.body)).toEqual(['Edited.'])
+
+    const added = reviewReducer(errored, { type: 'addComment', comment: { ...comment, body: 'Added.' } })
+    expect(added.kind).toBe(expectedKind)
+    expect(resultOf(added)?.lineComments.map((entry) => entry.body)).toEqual([comment.body, 'Added.'])
   })
 
   it('restores a draft after delete recovery and reanchors imported metadata', () => {

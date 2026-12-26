@@ -250,9 +250,9 @@ final class StdioJsonRpcServerAsyncReviewHandlers {
     }
 
     /**
-     * Creates a PR-branch worktree. {@code forkCloneUrl} is optional — omitting it selects the
-     * origin fetch path. A git failure comes back as a {@code failed} status rather than an RPC
-     * error, because callers degrade to the user's own checkout instead of failing the review.
+     * Creates and keeps the worktree of an IntelliJ-assisted review. {@code forkCloneUrl} is
+     * optional — omitting it selects the origin fetch path. Unlike {@code reviews/createWorktree},
+     * a failure is an RPC error: this review never falls back to another checkout.
      */
     private JsonNode prepareDeepReview(JsonNode request) {
         JsonNode id = support.requestId(request);

@@ -296,6 +296,21 @@ class StdioJsonRpcServerGitHubParamsTest extends StdioJsonRpcServerTestBase {
     }
 
     @Test
+    void acceptsOnlyATextCommitOnSavedDrafts() throws IOException {
+        ObjectNode request =
+                (ObjectNode) objectMapper.readTree(saveDraftRequest("save-commit", draftComment()));
+        ObjectNode params = (ObjectNode) request.get("params");
+
+        params.put("commitId", "a".repeat(40));
+        JsonNode accepted = server.handle(objectMapper.writeValueAsBytes(request));
+        params.put("commitId", 7);
+        JsonNode rejected = server.handle(objectMapper.writeValueAsBytes(request));
+
+        assertThat(accepted.path("result").path("status").asText()).isEqualTo("invalid_base_url");
+        assertThat(rejected.path("error").path("code").asInt()).isEqualTo(-32602);
+    }
+
+    @Test
     void rejectsANonStringSuggestedChange() throws IOException {
         ObjectNode numeric = draftComment();
         numeric.put("suggestedChange", 3);

@@ -59,7 +59,9 @@ symmetric: a surviving duplicate costs one line of reading, while a wrongly-supp
 words, nothing is suppressed, because short phrases are too ambiguous. This runs in every provider's
 `reviewPR` and again in `ReviewPipelineService`, so
 Claude, Copilot and Antigravity behave identically, and it is the deterministic counterpart to the
-critique directive, which only *asks* the model to drop such findings.
+critique directive, which only *asks* the model to drop such findings. When it drops the last blocker
+or major issue, `REQUEST_CHANGES` becomes `COMMENT`: every pass that removes findings must leave a
+verdict that the remaining ones support.
 
 ### Existing review comments carry thread state
 `PrSupplementalService.existingReviews` tags each inline comment in the `<existing_reviews>` summary

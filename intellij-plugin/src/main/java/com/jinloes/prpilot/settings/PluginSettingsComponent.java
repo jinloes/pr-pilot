@@ -435,8 +435,8 @@ public class PluginSettingsComponent {
                                                 "<html><small>Optional absolute path to a local folder of"
                                                         + " review rules (.md, .yaml, .yml), such as a checkout of"
                                                         + " your team's central review rules. Structured rules"
-                                                        + " run when their trigger matches; each rule is applied"
-                                                        + " by its own agent.</small></html>")),
+                                                        + " run when their trigger matches, up to three per"
+                                                        + " agent.</small></html>")),
                                 1,
                                 false)
                         .addComponentToRightColumn(

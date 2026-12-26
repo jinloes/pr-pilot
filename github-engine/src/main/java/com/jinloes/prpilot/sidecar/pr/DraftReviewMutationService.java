@@ -36,8 +36,8 @@ public final class DraftReviewMutationService {
     private static final int MAX_ATTEMPTS = 3;
     static final int PAGE_SIZE = 100;
     static final int MAX_REVIEW_PAGES = 10;
-    private static final Pattern SEGMENT = Pattern.compile("[A-Za-z0-9_.-]+");
     private static final Pattern REVIEW_ID = Pattern.compile("[0-9]+");
+    private static final Pattern COMMIT_ID = Pattern.compile("[0-9a-f]{40}(?:[0-9a-f]{24})?");
     private static final Set<String> EVENTS = Set.of("APPROVE", "REQUEST_CHANGES", "COMMENT");
 
     private final GitHubAuthService.TokenResolver tokenResolver;
@@ -64,9 +64,10 @@ public final class DraftReviewMutationService {
 
     public DraftReviewMutationResult save(SaveParams params) {
         if (params == null
-                || !valid(params.owner())
-                || !valid(params.repo())
-                || params.number() <= 0) {
+                || !PromptContext.validRepo(params.owner(), params.repo())
+                || params.number() <= 0
+                || (blankToNull(params.commitId()) != null
+                        && !COMMIT_ID.matcher(params.commitId()).matches())) {
             return DraftReviewMutationResult.failure(
                     "invalid_request", "Pull request identity is invalid.");
         }
@@ -80,7 +81,10 @@ public final class DraftReviewMutationService {
         String basePath = pullPath(params.owner(), params.repo(), params.number());
         String reviewsUrl = basePath + "/reviews";
         try {
-            String headSha = getHeadSha(session, basePath);
+            // Line numbers belong to the commit the reviewer saw. GitHub moves or outdates comments
+            // on an older commit; the same numbers on a newer one would land on other code.
+            String reviewedSha = blankToNull(params.commitId());
+            String targetSha = reviewedSha != null ? reviewedSha : getHeadSha(session, basePath);
             List<DraftReviewCodec.LineComment> lineComments = toLineComments(params.lineComments());
             List<DraftReviewCodec.LineComment> orphans = toLineComments(params.orphans());
             ArrayNode comments = codec.buildCommentArray(lineComments, orphans);
@@ -89,12 +93,12 @@ public final class DraftReviewMutationService {
 
             PendingReview existing = findPendingReview(session, basePath);
             if (existing != null) {
-                boolean sameHead = headSha.equals(existing.commitId());
-                if (sameHead && bodyWithOrphans.equals(existing.body())) {
+                boolean sameCommit = targetSha.equals(existing.commitId());
+                if (sameCommit && bodyWithOrphans.equals(existing.body())) {
                     return DraftReviewMutationResult.saved(existing.id(), false);
                 }
                 DraftReviewCodec.DecodedReview decoded = codec.decode(existing.body(), List.of());
-                if (sameHead
+                if (sameCommit
                         && !decoded.importedFromGitHub()
                         && decoded.lineComments().equals(lineComments)) {
                     // Hidden findings are identical for inline and body-only reviews. Match the
@@ -136,7 +140,7 @@ public final class DraftReviewMutationService {
             }
 
             ObjectNode payload = mapper.createObjectNode();
-            payload.put("commit_id", headSha);
+            payload.put("commit_id", targetSha);
             payload.put("body", bodyWithOrphans);
             // Omitting "event" creates a PENDING (draft) review; event:"PENDING" is invalid (422).
             payload.set("comments", comments);
@@ -153,11 +157,16 @@ public final class DraftReviewMutationService {
                 bodyOnlyPayload.put("body", fallbackBody(bodyWithOrphans, lineComments, orphans));
                 bodyOnlyPayload.set("comments", mapper.createArrayNode());
                 RestResponse bodyOnlyResponse =
-                        client.post(
-                                session.apiBase(),
-                                session.token(),
-                                reviewsUrl,
-                                writeJson(bodyOnlyPayload));
+                        retryOnHead(
+                                session,
+                                basePath,
+                                bodyOnlyPayload,
+                                reviewedSha,
+                                client.post(
+                                        session.apiBase(),
+                                        session.token(),
+                                        reviewsUrl,
+                                        writeJson(bodyOnlyPayload)));
                 requireSuccess(bodyOnlyResponse);
                 created = readJson(bodyOnlyResponse.body());
                 String reviewId = created.path("id").asText("");
@@ -166,6 +175,8 @@ public final class DraftReviewMutationService {
                 }
                 commentsDropped = true;
             } else {
+                createResponse =
+                        retryOnHead(session, basePath, payload, reviewedSha, createResponse);
                 requireSuccess(createResponse);
                 created = readJson(createResponse.body());
             }
@@ -190,6 +201,25 @@ public final class DraftReviewMutationService {
         }
     }
 
+    /**
+     * Repeats a rejected create on the newest commit, because a force push can remove the reviewed
+     * one from the pull request. Only for payloads without inline comments, which have no line to
+     * misplace.
+     */
+    private RestResponse retryOnHead(
+            Session session,
+            String basePath,
+            ObjectNode payload,
+            String reviewedSha,
+            RestResponse response) {
+        if (response.statusCode() != 422 || reviewedSha == null) return response;
+        String headSha = getHeadSha(session, basePath);
+        if (headSha.equals(reviewedSha)) return response;
+        payload.put("commit_id", headSha);
+        return client.post(
+                session.apiBase(), session.token(), basePath + "/reviews", writeJson(payload));
+    }
+
     private String draftBody(
             String summary,
             String verdict,
@@ -208,8 +238,7 @@ public final class DraftReviewMutationService {
     }
 
     public DraftReviewMutationResult submit(SubmitParams params) {
-        if (!valid(params.owner())
-                || !valid(params.repo())
+        if (!PromptContext.validRepo(params.owner(), params.repo())
                 || params.number() <= 0
                 || !REVIEW_ID.matcher(params.reviewId() == null ? "" : params.reviewId()).matches()
                 || !EVENTS.contains(params.event())) {
@@ -254,8 +283,7 @@ public final class DraftReviewMutationService {
     }
 
     public DraftReviewMutationResult delete(DeleteParams params) {
-        if (!valid(params.owner())
-                || !valid(params.repo())
+        if (!PromptContext.validRepo(params.owner(), params.repo())
                 || params.number() <= 0
                 || !REVIEW_ID
                         .matcher(params.reviewId() == null ? "" : params.reviewId())
@@ -408,10 +436,6 @@ public final class DraftReviewMutationService {
         }
     }
 
-    private boolean valid(String value) {
-        return value != null && SEGMENT.matcher(value).matches();
-    }
-
     private Session openSession(String baseUrl) {
         GitHubApiBase urls = GitHubApiBase.parse(baseUrl);
         if (urls == null) return null;
@@ -454,6 +478,10 @@ public final class DraftReviewMutationService {
             String rationale,
             String suggestedChange) {}
 
+    /**
+     * {@code commitId} is the commit whose diff the comment lines refer to; blank when the host
+     * does not know it, which uses the newest commit.
+     */
     public record SaveParams(
             String baseUrl,
             String owner,
@@ -462,7 +490,8 @@ public final class DraftReviewMutationService {
             String summary,
             String verdict,
             List<CommentInput> lineComments,
-            List<CommentInput> orphans) {}
+            List<CommentInput> orphans,
+            String commitId) {}
 
     public record SubmitParams(
             String baseUrl,

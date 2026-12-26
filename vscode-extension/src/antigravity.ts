@@ -2,7 +2,7 @@ import type { SidecarAntigravityModelsResult } from './sidecarTypes';
 
 /**
  * Fallback Antigravity model IDs when `agy models` discovery is unavailable. Mirrors
- * `ANTIGRAVITY_MODEL_SUGGESTIONS` in IntelliJ's `PluginSettingsComponent`.
+ * `ANTIGRAVITY_MODEL_SUGGESTIONS` in IntelliJ's `CopilotModelSelector`.
  */
 export const ANTIGRAVITY_MODEL_SUGGESTIONS: string[] = [
     'claude-opus-4-6-thinking',

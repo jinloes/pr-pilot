@@ -62,7 +62,8 @@ export function useReviewAutosave({
   dispatch,
   setSaving,
 }: UseReviewAutosaveOptions) {
-  const savableResult = state.kind === 'reviewUnsaved' || state.kind === 'draftPresent'
+  // After a failed submit the draft is still on GitHub, so later changes save like any other edit.
+  const savableResult = state.kind === 'reviewUnsaved' || state.kind === 'draftPresent' || state.kind === 'submitError'
     ? state.result
     : null
   const savableSnapshot = savableResult ? reviewSnapshot(savableResult) : null

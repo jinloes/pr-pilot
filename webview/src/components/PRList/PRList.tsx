@@ -128,7 +128,6 @@ export function PRList({ onSelect, selectedPr }: Props) {
         const nextSpotlightedKey = msg.source === 'notification' ? key : null
         setFilter('')
         setRepoFilter('all')
-        setStateFilter('open')
         spotlightedKeyRef.current = nextSpotlightedKey
         setSpotlightedKey(nextSpotlightedKey)
         setPRs((prev) => {

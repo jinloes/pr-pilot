@@ -150,7 +150,8 @@ public class PluginSettings implements PersistentStateComponent<PluginSettings.S
 
         /**
          * Absolute path of a local folder of extra review rules ({@code .md}, {@code .yaml}, {@code
-         * .yml}) appended to the repository guidance of every review. Blank disables it.
+         * .yml}). YAML rules run when their trigger matches, and plain-text rules on every review.
+         * Blank disables it.
          */
         public String reviewRulesDirectory = "";
 
@@ -185,9 +186,9 @@ public class PluginSettings implements PersistentStateComponent<PluginSettings.S
         public boolean reviewSelfCritique = true;
 
         /**
-         * Enables bounded coverage supervision and at most one targeted follow-up review pass over
-         * uninspected high-risk hunks and changed files. On by default: the follow-up only runs
-         * when the primary pass left a coverage gap.
+         * Enables bounded coverage supervision and follow-up passes over uninspected high-risk
+         * hunks and changed files the primary pass never mentioned. On by default: follow-ups only
+         * run when the primary pass left a coverage gap.
          */
         public boolean reviewSupervisorEnabled = true;
 

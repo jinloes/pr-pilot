@@ -589,6 +589,10 @@ final class WebviewReviewController {
                                                                                 .kind()))
                                         ? reviewedRevisions.headSha()
                                         : null);
+        final String shownCommit =
+                deep != null
+                        ? deep.pending().preparation().head()
+                        : reviewedRevisions == null ? null : reviewedRevisions.headSha();
         final String finalExisting = existingReviews;
         java.io.File guidelinesDir;
         ReviewResult priorResult;
@@ -703,6 +707,7 @@ final class WebviewReviewController {
                         panel.activeReviewProvider = ReviewProvider.CLAUDE;
                         panel.lastResult = result;
                         panel.reviewedFile = reviewedFile;
+                        panel.rememberShownCommit(key, shownCommit);
                         panel.generatedReviews.put(
                                 key,
                                 new GeneratedReview(
@@ -801,10 +806,11 @@ final class WebviewReviewController {
             return;
         }
 
+        String shownCommit = panel.shownCommit(key);
         IntellijGitHubService.SaveDraftResult saved;
         try {
             panel.draftRecoveryStore.save(key, result, orphans);
-            saved = panel.ghSvc.saveDraftReview(owner, repo, number, result, orphans);
+            saved = panel.ghSvc.saveDraftReview(owner, repo, number, result, orphans, shownCommit);
             panel.draftRecoveryStore.clear(key);
         } catch (Exception e) {
             log.warn("Failed to save draft review for {}", key, LogRedactor.sanitize(e));
@@ -817,11 +823,16 @@ final class WebviewReviewController {
             return;
         }
 
-        String headSha = "";
-        try {
-            headSha = panel.ghSvc.getPRHeadSha(owner, repo, number);
-        } catch (Exception e) {
-            log.warn("getPRHeadSha failed during saveDraft for {}", key, LogRedactor.sanitize(e));
+        String headSha = StringUtils.defaultString(shownCommit);
+        if (headSha.isEmpty()) {
+            try {
+                headSha = panel.ghSvc.getPRHeadSha(owner, repo, number);
+            } catch (Exception e) {
+                log.warn(
+                        "getPRHeadSha failed during saveDraft for {}",
+                        key,
+                        LogRedactor.sanitize(e));
+            }
         }
 
         PullRequest pr =

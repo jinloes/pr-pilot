@@ -1,4 +1,4 @@
-import type { ChatContextLocation } from '../bridge/types'
+import type { ChatContextLocation, LineComment } from '../bridge/types'
 
 interface LineMark {
   line: number
@@ -45,6 +45,15 @@ export function selectionLocation(selection: Selection | null): ChatContextLocat
   }
   if (used[0].oldSide) location.oldSide = true
   return location
+}
+
+/** Where a review comment sits, for comments that may have no line or no file. */
+export function formatCommentLocation(
+  { file, line }: Pick<LineComment, 'file' | 'line'>,
+  lineSeparator = ':',
+): string {
+  if (!file) return 'general note'
+  return line > 0 ? `${file}${lineSeparator}${line}` : file
 }
 
 /** Location as `path:start-end`, `path:line`, or `path`. */

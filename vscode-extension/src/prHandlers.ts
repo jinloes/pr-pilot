@@ -17,7 +17,7 @@ import {
 import type { PreparedDeepReview } from './deepReview';
 import type { PRSearchScope, ReviewResult } from './models';
 import type { HandlerDependencies, ViewState } from './extensionTypes';
-import { diffRevisions, recoverOversizedDiff, sameDiffRevisions } from './prDiffFallback';
+import { diffRevisions, recoverOversizedDiff, rememberShownCommit, sameDiffRevisions } from './prDiffFallback';
 
 export interface PrHandlerApi {
     handleRefreshPRs: (state: ViewState, msg: Record<string, unknown>) => Promise<void>;
@@ -58,7 +58,7 @@ async function handleRefreshPRs(state: ViewState, msg: Record<string, unknown>):
         const found = await deps.client().listPullRequests(
             baseUrl, prStateFilter, searchScope, currentRepo ?? undefined);
         if (state.refreshRevision !== refreshRevision || state.disposed) return;
-        if (found.status !== 'ok') throw new Error(found.message);
+        if (found.status !== 'ok') throw new GitHubOperationError(found.status, found.message);
         const ghAuthCommand = buildGhAuthLoginCommand(baseUrl);
         const readiness = await deps.providerSetupReadiness();
         if (state.refreshRevision !== refreshRevision || state.disposed) return;
@@ -243,6 +243,7 @@ async function handleSelectPR(state: ViewState, msg: Record<string, unknown>): P
         const revisions = diffRevisions(detailResult);
         state.reviewedDiffRevisions = state.localDiffRevisions
             ?? (sameDiffRevisions(diffRevisions(before), revisions) ? revisions : null);
+        rememberShownCommit(state, key, state.reviewedDiffRevisions?.headSha);
         state.activeValidationDiff = validationDiff;
         state.activeReviewResult = draft?.result ?? null;
         state.pendingReviewId = draft?.id || null;
@@ -378,11 +379,16 @@ function deepReviewError(error: unknown): string {
     return (error instanceof Error ? error.message : 'IntelliJ-assisted review could not continue.').slice(0, 4096);
 }
 
+/** Matches `REMOVAL_REFUSED` in the IntelliJ host. */
+const WORKTREE_REMOVAL_REFUSED = 'Git refused to remove this worktree, usually because it has changed or '
+    + 'untracked files. Delete those files, or delete the folder yourself, then remove it here again.';
+
 async function handleDeepMaintenance(state: ViewState, msg: Record<string, unknown>): Promise<void> {
     if (state.disposed) return;
     try {
-        if (msg.type === 'cleanupDeepReview') {
-            await deps.client().cleanupDeepReview(msg.retainedId as string, msg.projectClosed === true);
+        if (msg.type === 'cleanupDeepReview'
+            && !await deps.client().cleanupDeepReview(msg.retainedId as string, msg.projectClosed === true)) {
+            throw new Error(WORKTREE_REMOVAL_REFUSED);
         }
         deps.push(state, { type: 'retainedDeepReviews', operationId: msg.operationId,
             retained: await deps.client().listDeepReviews() });
@@ -480,10 +486,15 @@ async function handlePrepareDeepReview(state: ViewState, msg: Record<string, unk
 async function handleContinueDeepReview(state: ViewState, msg: Record<string, unknown>): Promise<void> {
     const key = deps.prKeyFromParts(msg.number as number, msg.owner as string, msg.repo as string);
     const pendingAtStart = state.deepReview.peek();
-    if (state.disposed || deps.prKey(state.activePR) !== key || !pendingAtStart
+    // A repeated request was already answered. Anything else needs a reply, because the page waits for one.
+    if (state.disposed || state.deepReview.hasConsumed(msg.operationId as string)) return;
+    if (deps.prKey(state.activePR) !== key || !pendingAtStart
         || pendingAtStart.selectionRevision !== state.selectionRevision
-        || pendingAtStart.preparation.retainedId !== msg.retainedId
-        || state.deepReview.hasConsumed(msg.operationId as string)) return;
+        || pendingAtStart.preparation.retainedId !== msg.retainedId) {
+        deps.push(state, { type: 'reviewError', prKey: key,
+            message: 'Stale, duplicate or changed deep review; prepare again.' });
+        return;
+    }
     const generationRevision = state.generationRevision;
     const current = () => !state.disposed && deps.prKey(state.activePR) === key
         && state.selectionRevision === pendingAtStart.selectionRevision

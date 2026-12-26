@@ -56,12 +56,15 @@ function createHarness(memento = memoryMemento(), baseUrl = 'https://github.com'
     const recoveryStore = new DraftRecoveryStore(memento);
     const pushed: Array<Record<string, unknown>> = [];
     let remoteDraftByPr = new Map<string, { id: string; commitId: string; review: object }>();
+    const savedCommits: Array<string | undefined> = [];
+    let listFailure: { status: string; message: string } | undefined;
+    let headSha = 'a'.repeat(40);
     let saveGate: Promise<void> | null = null;
     let readinessGate: Promise<void> | null = null;
 
     const client = {
         detectRepo: async () => 'acme/widgets',
-        listPullRequests: async () => ({
+        listPullRequests: async () => listFailure ?? ({
             status: 'ok',
             prs: [
                 { number: 1, owner: 'acme', repo: 'widgets', title: 'First', author: 'alice', createdAt: '2026-07-02T00:00:00Z', htmlUrl: 'https://github.com/acme/widgets/pull/1', isDraft: false, reviewStatus: 'UNREVIEWED' },
@@ -73,7 +76,7 @@ function createHarness(memento = memoryMemento(), baseUrl = 'https://github.com'
         }),
         getPullRequestDetail: async (_base: string, _owner: string, _repo: string, number: number) => ({
             status: 'ok',
-            detail: { title: `PR ${number}`, body: '', merged: false, baseSha: 'b'.repeat(40), head: { sha: 'a'.repeat(40) } },
+            detail: { title: `PR ${number}`, body: '', merged: false, baseSha: 'b'.repeat(40), head: { sha: headSha } },
         }),
         getPullRequestDiff: async () => ({ status: 'ok', diff: 'diff --git a/a.ts b/a.ts\n' }),
         getDraftReview: async (_base: string, owner: string, repo: string, number: number) => {
@@ -85,7 +88,9 @@ function createHarness(memento = memoryMemento(), baseUrl = 'https://github.com'
         getExistingReviews: async () => ({ status: 'ok', summary: '' }),
         getCommits: async () => ({ summary: '', closingIssueNumbers: [] }),
         getLinkedIssues: async () => '',
-        saveDraftReview: async (_base: string, owner: string, repo: string, number: number) => {
+        saveDraftReview: async (...args: unknown[]) => {
+            const [, owner, repo, number] = args as [string, string, string, number];
+            savedCommits.push(args[8] as string | undefined);
             if (saveGate) await saveGate;
             remoteDraftByPr.set(`${owner}/${repo}#${number}`, {
                 id: `rev-${number}`,
@@ -141,6 +146,7 @@ function createHarness(memento = memoryMemento(), baseUrl = 'https://github.com'
         activePR: null,
         activeDiff: '',
         localDiffRevisions: null,
+        shownCommits: new Map(),
         activeValidationDiff: '',
         activeReviewResult: null,
         pendingReviewId: null,
@@ -171,6 +177,9 @@ function createHarness(memento = memoryMemento(), baseUrl = 'https://github.com'
         pushed,
         pendingDraftIndex,
         recoveryStore,
+        savedCommits,
+        failList: (status: string, message: string) => { listFailure = { status, message }; },
+        setHead: (sha: string) => { headSha = sha; },
         setSaveGate: (gate: Promise<void> | null) => { saveGate = gate; },
         setReadinessGate: (gate: Promise<void> | null) => { readinessGate = gate; },
         setRemoteDraft: (key: string, id: string) => {
@@ -221,6 +230,51 @@ test('preserves hasReviewDraft across PR switches, in-flight flush saves, and Vi
     h2.clearRemoteDrafts();
     await h2.prHandlers.handleSelectPR(h2.state, { number: 1, owner: 'acme', repo: 'widgets', author: 'alice' });
     assert.equal(h2.pendingDraftIndex.has('acme', 'widgets', 1), false);
+});
+
+test('saves a draft on the commit whose diff was shown, even after a push and a switch', async () => {
+    const h = createHarness();
+    const shown = 'a'.repeat(40);
+    const pr = { number: 1, owner: 'acme', repo: 'widgets', author: 'alice' };
+    const save = { ...pr, saveId: 1, result: { summary: 'Draft', verdict: 'COMMENT', lineComments: [] }, orphans: [] };
+    await h.prHandlers.handleSelectPR(h.state, pr);
+
+    h.setHead('c'.repeat(40));
+    await h.reviewHandlers.handleSaveDraft(h.state, save);
+    await h.prHandlers.handleSelectPR(h.state, { ...pr, number: 2 });
+    await h.reviewHandlers.handleSaveDraft(h.state, { ...save, saveId: 2 });
+    assert.deepEqual(h.savedCommits, [shown, shown]);
+
+    // Reopening shows the new commit's diff, so later saves belong there.
+    await h.prHandlers.handleSelectPR(h.state, pr);
+    await h.reviewHandlers.handleSaveDraft(h.state, { ...save, saveId: 3 });
+    assert.equal(h.savedCommits[2], 'c'.repeat(40));
+});
+
+for (const action of ['delete', 'submit'] as const) {
+    test(`forgets the review as chat and regeneration context after ${action}`, async () => {
+        const h = createHarness();
+        const pr = { number: 1, owner: 'acme', repo: 'widgets', author: 'alice' };
+        h.setRemoteDraft('acme/widgets#1', '71');
+        await h.prHandlers.handleSelectPR(h.state, pr);
+        assert.ok(h.state.activeReviewResult);
+
+        if (action === 'delete') await h.reviewHandlers.handleDeleteDraft(h.state, pr);
+        else await h.reviewHandlers.handleSubmitReview(h.state, { ...pr, verdict: 'COMMENT', comment: '' });
+
+        assert.equal(h.state.activeReviewResult, null);
+    });
+}
+
+test('names a missing GitHub CLI on the setup screen', async () => {
+    const h = createHarness();
+    h.failList('not_installed', 'GitHub CLI is not installed.');
+
+    await h.prHandlers.handleRefreshPRs(h.state, {});
+
+    const setup = h.pushed.find((m) => m.type === 'setupRequired');
+    assert.equal(setup?.reason, 'gh_not_installed');
+    assert.match(String(setup?.detail), /Install it from https:\/\/cli\.github\.com/);
 });
 
 test('does not index a crash-recovery snapshot until it is saved to GitHub', async () => {

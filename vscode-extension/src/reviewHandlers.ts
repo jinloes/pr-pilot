@@ -13,7 +13,7 @@ import type { OutcomeComment } from './sidecar';
 import type { HandlerDependencies, Provider, ViewState } from './extensionTypes';
 import type { SidecarChatAttachment, SidecarChatContext, SidecarChatResult, SidecarPrDetailResult, SidecarPrDiffResult } from './sidecarTypes';
 import type { PreparedDeepReview } from './deepReview';
-import { diffRevisions, recoverOversizedDiff, sameDiffRevisions } from './prDiffFallback';
+import { diffRevisions, recoverOversizedDiff, rememberShownCommit, sameDiffRevisions } from './prDiffFallback';
 
 export interface ReviewHandlerApi {
     handleGenerateReview: (
@@ -189,8 +189,11 @@ async function handleGenerateReview(state: ViewState, msg: Record<string, unknow
                             if (!sameDiffRevisions(beforeValidation ? diffRevisions(beforeValidation) : null, reviewedRevisions)
                                 || !sameDiffRevisions(diffRevisions(after), reviewedRevisions)) {
                                 reviewedRevisions = null;
-                                if (isCurrentGeneration()) state.reviewedDiffRevisions = null;
-                                if (isCurrentGeneration() && reviewResultPublished) state.reviewedFile = undefined;
+                                if (isCurrentGeneration()) {
+                                    state.reviewedDiffRevisions = null;
+                                    rememberShownCommit(state, key, undefined);
+                                    if (reviewResultPublished) state.reviewedFile = undefined;
+                                }
                             }
                         }
                         return result.diff;
@@ -356,6 +359,8 @@ async function handleGenerateReview(state: ViewState, msg: Record<string, unknow
             return;
         }
         state.activeReviewResult = result;
+        rememberShownCommit(state, key,
+            deep ? deep.pending.preparation.head : state.reviewedDiffRevisions?.headSha);
         const reviewedHead = deep
             ? !resolvedValidationDiff || resolvedValidationDiff === deep.pending.diff ? deep.pending.preparation.head : undefined
             : reviewedRevisions?.headSha === state.worktreeHead ? state.worktreeHead : undefined;
@@ -419,12 +424,13 @@ async function handleSaveDraft(state: ViewState, msg: Record<string, unknown>): 
         return;
     }
     const selectionRevision = state.selectionRevision;
+    const shownCommit = state.shownCommits.get(key);
 
     try {
         await state.draftRecoveryStore.save(key, review, orphansFromMsg);
         const mutation = await deps.client().saveDraftReview(
             deps.githubBaseUrl(), owner, repo, number, review.summary, review.verdict,
-            review.lineComments, orphansFromMsg,
+            review.lineComments, orphansFromMsg, shownCommit,
         );
         if (mutation.status !== 'ok' || !mutation.reviewId) throw new Error(mutation.message);
         const { reviewId, commentsDropped } = mutation;
@@ -487,6 +493,7 @@ async function handleSubmitReview(state: ViewState, msg: Record<string, unknown>
         if (deps.prKey(state.activePR) !== key || state.selectionRevision !== selectionRevision) return;
         void recordReviewOutcome(state, key);
         if (state.pendingReviewId === reviewId && state.pendingReviewKey === key) {
+            state.activeReviewResult = null;
             state.pendingReviewId = null;
             state.pendingReviewKey = null;
         }
@@ -564,6 +571,7 @@ async function handleDeleteDraft(state: ViewState, msg: Record<string, unknown>)
         }
         if (deps.prKey(state.activePR) !== key || state.selectionRevision !== selectionRevision) return;
         if (state.pendingReviewId === reviewId && state.pendingReviewKey === key) {
+            state.activeReviewResult = null;
             state.pendingReviewId = null;
             state.pendingReviewKey = null;
         }

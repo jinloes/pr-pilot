@@ -741,7 +741,8 @@ final class BaseCommitContext {
      * Lists base-commit lines outside the changed files that mention each changed declaration by
      * whole word, or for a protobuf element, any name generated code gives it. The matches are
      * textual, so they can include unrelated symbols that share a name; the prompt says so. Runs
-     * last, with its own sub-budget, so a large repository cannot starve guidance or history.
+     * beside the guidance and history lookups with a shorter time limit of its own, so a large
+     * repository delays the review less.
      */
     private String callSites(
             File repoDir,

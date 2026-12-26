@@ -84,8 +84,9 @@ limits rendered changed lines for browser performance.
 The shared diff viewer also owns file-level navigation: it keeps a sticky “currently viewing” file
 indicator visible while the review body scrolls and renders a GitHub-style changed-files tree for
 jumping between files. If a reviewer jumps to a file outside the initial 500 changed-line preview,
-`DiffViewer` expands the full diff before scrolling so navigation and comment focus never strand
-hidden files.
+or **Find** matches a row there, `DiffViewer` expands the full diff before scrolling so navigation,
+comment focus and search never strand hidden files. `resolveDiffPath` decides which file a comment
+path names for the diff view, line checks and Verify: the exact path, or else the only suffix match.
 
 ### Review quality gate and chunked review mode
 The webview runs a `Review Quality Check` pass automatically over the current draft and validation
@@ -111,9 +112,8 @@ output. The recommendation is honest about coverage: it cites "Chunked review in
 file(s) that single-pass review omits." only when the validation diff omits fewer files than the
 review diff, and says "Chunked review would not add coverage." when the review diff is incomplete
 but chunking gains nothing. The pane says "Recommended for this PR: chunked review." only when
-chunking adds files; the file-count (8) and changed-line (300) heuristics change only the reason
-text. No recommendation ever enables chunked mode without the reviewer selecting the
-option.
+chunking adds files; the size of a complete diff is never a reason to chunk it. No recommendation
+ever enables chunked mode without the reviewer selecting the option.
 
 ### Bounded review supervision
 

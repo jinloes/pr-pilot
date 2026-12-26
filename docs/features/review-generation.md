@@ -24,12 +24,13 @@
 8. **Validate findings with a second pass** (on by default) confirms, corrects or drops each finding.
    It also runs whenever a second reviewer is set.
 9. The engine removes low-confidence and CI-duplicate comments, keeps the 20 with the highest
-   priority, and opens the result as a [draft](drafts.md).
+   priority, and opens the result as a [draft](drafts.md). It suggests **Request changes** only while a
+   blocker or major issue is left.
 10. **Stop generation** cancels every provider call and reloads the pull request. Selecting another
     pull request or closing the view also cancels.
 
 **Host differences:** IntelliJ runs the engine in its own process, with no limit on the whole run.
-VS Code runs it in the sidecar and stops waiting after 35 minutes. The
+VS Code runs it in the sidecar and cancels it after 35 minutes. The
 [stages](../../diagrams/review-generation-sequence.md) and prompts are the same.
 
 ## Code

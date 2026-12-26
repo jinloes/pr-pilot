@@ -41,6 +41,16 @@ class BridgeMessageValidatorSuggestedChangeTest {
         }
 
         @Test
+        void acceptsACommentOnAWholeFileButNotANegativeLine() {
+            assertThat(BridgeMessageValidator.isValid(saveDraftWith(comment().put("line", 0))))
+                    .isTrue();
+            assertThat(BridgeMessageValidator.isValid(saveDraftWith(comment().put("line", -1))))
+                    .isFalse();
+            assertThat(BridgeMessageValidator.isValid(saveDraftWith(comment().put("line", "0"))))
+                    .isFalse();
+        }
+
+        @Test
         void acceptsASuggestedChangeUpToTheCodecLimit() {
             assertThat(
                             BridgeMessageValidator.isValid(

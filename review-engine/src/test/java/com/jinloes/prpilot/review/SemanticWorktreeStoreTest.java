@@ -23,7 +23,13 @@ class SemanticWorktreeStoreTest {
     static class Git extends GitWorktreeService {
         boolean registered = true;
         boolean removable;
+        boolean forgettable;
         int removals;
+
+        @Override
+        boolean forgetMissingWorktree(File repo, File tree) {
+            return forgettable;
+        }
 
         @Override
         boolean isRegisteredHead(File repo, File tree, String head) {
@@ -107,6 +113,26 @@ class SemanticWorktreeStoreTest {
         git.removable = true;
         assertThat(store.cleanup(retained.id(), true)).isTrue();
         assertThat(store.list()).isEmpty();
+    }
+
+    @Test
+    void cleanupForgetsAWorktreeWhoseFolderIsGone() throws Exception {
+        Git git = new Git();
+        git.registered = false;
+        var store = store(git);
+        git.registered = true;
+        var retained = register(store);
+        git.registered = false;
+        Files.delete(Path.of(retained.worktree()));
+
+        git.forgettable = false;
+        assertThat(store.cleanup(retained.id(), true)).isFalse();
+        assertThat(store.list()).containsExactly(retained);
+
+        git.forgettable = true;
+        assertThat(store.cleanup(retained.id(), true)).isTrue();
+        assertThat(store.list()).isEmpty();
+        assertThat(git.removals).isZero();
     }
 
     @Test

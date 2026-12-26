@@ -157,3 +157,15 @@ describe('setup overlay routing', () => {
     expect(reasons).toEqual(['pane-divider', 'document-visible'])
   })
 })
+
+describe('unreadable host messages', () => {
+  it('are logged without their content', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const handler = (window as unknown as { __handleMessage?: (payload: string) => void }).__handleMessage
+
+    handler?.('private review text')
+
+    expect(error.mock.calls.flat().map(String)).toEqual(['[bridge] a host message was not valid JSON'])
+    error.mockRestore()
+  })
+})

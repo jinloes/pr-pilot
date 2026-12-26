@@ -75,7 +75,7 @@ record BenchmarkOptions(
               --no-call-sites         Omit base-commit call-site context
               --guidance-glob GLOB    Also read base-commit guidance matching GLOB (repeatable)
               --rules-dir DIR         Apply review rules (.md/.yaml) from this local folder,
-                                      selected by trigger, one agent per rule
+                                      selected by trigger, up to three per agent
               --no-builtin-rules      Skip the review rules bundled with PR Pilot
               --judge llm|location    How matches are decided (default llm)
               --judge-model ID        Judge model (defaults to --model)

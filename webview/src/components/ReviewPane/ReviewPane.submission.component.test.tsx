@@ -153,6 +153,7 @@ describe('ReviewPane review submission', () => {
       await openAdvanced(user)
       expect(screen.getByRole('checkbox', { name: /Use chunked review mode/ })).not.toBeChecked()
       expect(screen.getByText('Recommended: standard review.')).toBeInTheDocument()
+      expect(screen.getByText('Single-pass review is likely sufficient.')).toBeInTheDocument()
       expect(screen.getByText(
         'Chunked review works in file batches, so it can miss cross-file interactions. Use it when a standard '
         + 'review would leave files out.',
@@ -357,7 +358,7 @@ describe('ReviewPane review submission', () => {
       expect(screen.queryByText(/Chunked review includes/)).not.toBeInTheDocument()
     })
 
-    it('keeps the size heuristics when an incomplete diff gains no coverage from chunking', async () => {
+    it('gives a large incomplete diff no reason to chunk when chunking adds no files', async () => {
       const user = userEvent.setup()
       ;(window as unknown as { cefQuery?: ReturnType<typeof vi.fn> }).cefQuery = vi.fn()
       render(<ReviewPane pr={pr} />)
@@ -367,7 +368,7 @@ describe('ReviewPane review submission', () => {
 
       expect(screen.getByRole('checkbox', { name: /Use chunked review mode/ })).not.toBeChecked()
       expect(screen.getByText('Recommended: standard review.')).toBeInTheDocument()
-      expect(screen.getByText('Many changed files. Chunked review would not add coverage.')).toBeInTheDocument()
+      expect(screen.getByText('Chunked review would not add coverage.')).toBeInTheDocument()
     })
 
     it('explains which changed files the bounded review diff omits', () => {

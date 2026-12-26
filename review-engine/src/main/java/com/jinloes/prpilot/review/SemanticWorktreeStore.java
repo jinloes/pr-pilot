@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.File;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
@@ -94,10 +95,15 @@ public final class SemanticWorktreeStore {
                 records -> {
                     Retained record = find(records, id);
                     try (Lease ignored = lease(record)) {
-                        validateRegistration(record);
-                        if (!git.removeManagedWorktree(
-                                Path.of(record.repository()).toFile(),
-                                Path.of(record.worktree()).toFile())) return false;
+                        File repository = Path.of(record.repository()).toFile();
+                        Path worktree = Path.of(record.worktree());
+                        if (Files.exists(worktree, LinkOption.NOFOLLOW_LINKS)) {
+                            validateRegistration(record);
+                            if (!git.removeManagedWorktree(repository, worktree.toFile()))
+                                return false;
+                        } else if (!git.forgetMissingWorktree(repository, worktree.toFile())) {
+                            return false;
+                        }
                         records.remove(record);
                         write(records);
                         return true;

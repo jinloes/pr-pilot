@@ -789,7 +789,9 @@ test('Verify with AI keeps review, chat, and footer usable in a constrained view
   await expect(page.getByRole('textbox', { name: 'Ask about this pull request' })).toBeVisible()
   await expect(page.getByTestId('chat-messages')).toContainText('Verify comment on src/auth.ts:2')
   await expect(page.getByTestId('chat-messages')).not.toContainText('"verdict":"valid|invalid|unclear"')
-  await expect(chat).toContainText('Context: draft comment, diff excerpt, PR worktree (read-only)')
+  await expect(chat).toContainText(
+    'Context: fresh session, draft comment, PR context, diff excerpt, PR worktree (read-only)',
+  )
 
   const geometry = await Promise.all([body.boundingBox(), chatPanel.boundingBox(), savedStatus.boundingBox()])
   expect(geometry.every((box) => box !== null)).toBe(true)

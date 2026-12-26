@@ -9,6 +9,7 @@ import { useI18n } from '@/i18n/I18nProvider'
 import { sendToHost, type LineComment } from '@/bridge/types'
 import { cn } from '@/lib/utils'
 import { parseDiffSafely } from '@/lib/diffParse'
+import { formatCommentLocation } from '@/lib/selectionLocation'
 import {
   buildDiffFileNavItems,
   buildDiffFileTree,
@@ -18,7 +19,7 @@ import {
 import { buildFindingNavItems } from './findingNavigation'
 import { FileTreeNodeView, FileView } from './DiffViewerRows'
 export { DELETE_COMMENT_DESCRIPTION } from './diffHelpers'
-import { findByPathSuffix, findingToneClass, groupComments, type CommentPlacement, type IndexedComment, type PendingNew } from './diffHelpers'
+import { findingToneClass, groupComments, matchesSearch, type CommentPlacement, type IndexedComment, type PendingNew } from './diffHelpers'
 import './DiffViewer.css'
 
 const MAX_CHANGES = 500
@@ -171,12 +172,18 @@ export function DiffViewer({
         .filter((f): f is FileData => f !== null)
     : files
 
-  const byFile = groupComments(comments)
+  const byFile = groupComments(comments, files.map(displayPathForFile))
   const allNavItems = useMemo(() => buildDiffFileNavItems(files, comments), [files, comments])
   const visibleNavItems = useMemo(() => buildDiffFileNavItems(visibleFiles, comments), [visibleFiles, comments])
   const fileTree = useMemo(() => buildDiffFileTree(allNavItems), [allNavItems])
   const findings = useMemo(() => buildFindingNavItems(comments), [comments])
   const unanchoredFindings = useMemo(() => buildFindingNavItems(orphanComments), [orphanComments])
+
+  const findNeedsAllRows = truncating && searchQuery.length > 0
+    && countMatches(files, searchQuery) > countMatches(visibleFiles, searchQuery)
+  useEffect(() => {
+    if (findNeedsAllRows) startTransition(() => setShowAll(true))
+  }, [findNeedsAllRows])
 
   const updateActiveFile = useCallback(() => {
     if (visibleNavItems.length === 0) return
@@ -234,14 +241,12 @@ export function DiffViewer({
   }, [scrollToFile, truncating, visibleNavItems])
 
   const scrollToComment = useCallback((index: number) => {
-    const target = document.getElementById(`diff-comment-${index}`)
-    if (!target && truncating) {
+    if (scrollCommentIntoView(index)) return true
+    if (truncating) {
       setPendingScrollCommentIdx(index)
       startTransition(() => setShowAll(true))
-      return false
     }
-    target?.scrollIntoView({ behavior: scrollBehavior(), block: 'center' })
-    return Boolean(target)
+    return false
   }, [truncating])
 
   const handleSelectFinding = useCallback((index: number, file: string) => {
@@ -297,10 +302,17 @@ export function DiffViewer({
     }
   }, [updateActiveFile])
 
+  const handledFocusRef = useRef<{ index: number; requestId?: number } | null>(null)
   useEffect(() => {
     if (focusedCommentIdx === undefined) return
-    scrollToComment(focusedCommentIdx)
-  }, [commentFocusRequestId, focusedCommentIdx, scrollToComment])
+    const handled = handledFocusRef.current
+    if (handled?.index === focusedCommentIdx && handled.requestId === commentFocusRequestId) return
+    handledFocusRef.current = { index: focusedCommentIdx, requestId: commentFocusRequestId }
+    // Focus starts on the first comment without the reviewer asking for it, so opening a diff must
+    // not draw the rows beyond the limit.
+    if (handled === null) scrollCommentIntoView(focusedCommentIdx)
+    else if (focusedCommentIdx < comments.length) scrollToComment(focusedCommentIdx)
+  }, [commentFocusRequestId, comments.length, focusedCommentIdx, scrollToComment])
 
   if (parseResult.status === 'empty') return null
   if (parseResult.status === 'unrenderable') {
@@ -424,13 +436,13 @@ export function DiffViewer({
                               onClick={() => handleSelectUnanchoredFinding(finding.index)}
                             >
                               <span className="sr-only">
-                                {`Unanchored ${finding.label} in ${finding.comment.file}, line ${finding.comment.line}: ${finding.preview}`}
+                                {`Unanchored ${finding.label} in ${formatCommentLocation(finding.comment, ', line ')}: ${finding.preview}`}
                               </span>
                               <span className={cn('diff-findings__label', findingToneClass(finding.comment))} aria-hidden="true">
                                 {finding.label}
                               </span>
                               <span className="diff-findings__location" aria-hidden="true">
-                                {finding.comment.file}:{finding.comment.line}
+                                {formatCommentLocation(finding.comment)}
                               </span>
                               <span className="diff-findings__preview" aria-hidden="true">{finding.preview}</span>
                             </button>
@@ -526,11 +538,7 @@ export function DiffViewer({
 
             {visibleFiles.map((file, fileIndex) => {
               const displayPath = displayPathForFile(file)
-              const fileComments =
-                byFile.get(file.newPath) ??
-                byFile.get(file.oldPath) ??
-                findByPathSuffix(byFile, file.newPath) ??
-                new Map<number, IndexedComment[]>()
+              const fileComments = byFile.get(displayPath) ?? new Map<number, IndexedComment[]>()
               return (
                 <FileView
                   key={`${file.oldRevision}-${file.newRevision}-${file.newPath}`}
@@ -577,6 +585,17 @@ export function DiffViewer({
       </div>
     </TooltipProvider>
   )
+}
+
+function countMatches(files: readonly FileData[], query: string): number {
+  return files.reduce((sum, file) => sum + file.hunks.reduce(
+    (count, hunk) => count + hunk.changes.filter((change) => matchesSearch(change, query)).length, 0), 0)
+}
+
+function scrollCommentIntoView(index: number): boolean {
+  const target = document.getElementById(`diff-comment-${index}`)
+  target?.scrollIntoView({ behavior: scrollBehavior(), block: 'center' })
+  return target !== null
 }
 
 function findScrollParent(node: HTMLElement | null): HTMLElement | null {

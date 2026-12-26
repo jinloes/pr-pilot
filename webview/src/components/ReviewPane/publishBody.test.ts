@@ -17,7 +17,11 @@ describe('publishedBodySections', () => {
       comment('src/a.ts', 4, 'Inline.'),
     ], [])
 
-    expect(sections.generalNotes).toEqual(['No file.', 'No line.', 'Blank file.'])
+    expect(sections.generalNotes).toEqual([
+      { file: '', body: 'No file.' },
+      { file: 'src/a.ts', body: 'No line.' },
+      { file: '', body: 'Blank file.' },
+    ])
   })
 
   it('lists unanchored comments in order with their location', () => {

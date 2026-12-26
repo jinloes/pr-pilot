@@ -63,7 +63,9 @@ final class WebviewBridgeHandler {
         try {
             var node = mapper.readTree(json);
             if (!WebviewPanel.isValidIncomingMessage(node)) {
-                log.warn("Invalid bridge message payload: {}", json);
+                log.warn(
+                        "Rejected a page message: {}",
+                        BridgeMessageValidator.describeRejected(node));
                 return;
             }
             String type = node.path("type").asText();
@@ -74,8 +76,9 @@ final class WebviewBridgeHandler {
             switch (type) {
                 case "selectPR" -> panel.handleSelectPR(number, owner, repo);
                 case "refreshPRs" -> {
-                    String state = node.path("state").asText("open");
-                    panel.prStateFilter = StringUtils.defaultIfBlank(state, "open");
+                    panel.prStateFilter =
+                            StringUtils.defaultIfBlank(
+                                    node.path("state").asText(""), panel.prStateFilter);
                     String scope = node.path("searchScope").asText("");
                     if (StringUtils.isNotBlank(scope)) {
                         panel.searchScope = normalizeSearchScope(scope);

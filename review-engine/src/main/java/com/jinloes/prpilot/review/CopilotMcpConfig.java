@@ -72,6 +72,22 @@ final class CopilotMcpConfig {
     }
 
     /**
+     * Names of every server in the user's config, usable or not. The CLI reads that file itself, so
+     * a session that does not inherit these servers has to disable them by name.
+     */
+    static List<String> configuredServerNames(String configDir) {
+        File file = resolveConfigFile(configDir);
+        if (!file.isFile()) return List.of();
+        List<String> names = new ArrayList<>();
+        try {
+            JSON.readTree(file).path("mcpServers").fieldNames().forEachRemaining(names::add);
+        } catch (IOException e) {
+            log.warn("Could not read MCP config {}; its servers may start", file, e);
+        }
+        return names;
+    }
+
+    /**
      * Parses the {@code mcpServers} object of an {@code mcp-config.json} document into typed SDK
      * configs. Unknown/blank entries are skipped. Package-private for tests.
      */

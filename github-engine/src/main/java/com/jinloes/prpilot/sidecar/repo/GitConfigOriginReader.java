@@ -3,6 +3,7 @@ package com.jinloes.prpilot.sidecar.repo;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -35,8 +36,23 @@ final class GitConfigOriginReader {
         }
     }
 
+    /**
+     * The directory that holds {@code config}. {@code git worktree add} gives a checkout its own
+     * Git directory whose {@code commondir} file points at the main repository's.
+     */
+    private static Path commonDir(Path gitDir) {
+        Path pointer = gitDir.resolve("commondir");
+        if (!Files.isRegularFile(pointer)) return gitDir;
+        try {
+            return gitDir.resolve(Files.readString(pointer, StandardCharsets.UTF_8).strip())
+                    .normalize();
+        } catch (IOException | InvalidPathException unreadable) {
+            return gitDir;
+        }
+    }
+
     Lookup readOriginUrl(Path gitDir) {
-        Path configPath = gitDir.resolve("config");
+        Path configPath = commonDir(gitDir).resolve("config");
         if (!Files.isRegularFile(configPath)) {
             return Lookup.of(Status.CONFIG_MISSING);
         }

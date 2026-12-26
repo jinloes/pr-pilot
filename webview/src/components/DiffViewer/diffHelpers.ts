@@ -2,6 +2,7 @@ import { isDelete, isInsert } from 'react-diff-view'
 import type { ChangeData } from 'react-diff-view'
 import type { LineComment } from '@/bridge/types'
 import { AUTOSAVE_DEBOUNCE_MS } from '@/lib/autosave'
+import { resolveDiffPath } from '@/lib/validateComments'
 
 export type IndexedComment = { comment: LineComment; globalIdx: number }
 export type LineCommentMap = Map<number, IndexedComment[]>
@@ -33,12 +34,15 @@ export function findingToneClass(comment: LineComment): string {
   return 'text-status-note'
 }
 
-export function groupComments(comments: LineComment[]): FileCommentMap {
+/** Comments by diff path. A comment that names no single file of the diff is left out. */
+export function groupComments(comments: LineComment[], diffPaths: readonly string[]): FileCommentMap {
   const map: FileCommentMap = new Map()
   for (let i = 0; i < comments.length; i++) {
     const c = comments[i]
-    if (!map.has(c.file)) map.set(c.file, new Map())
-    const lineMap = map.get(c.file)!
+    const path = resolveDiffPath(c.file, diffPaths)
+    if (path === undefined) continue
+    if (!map.has(path)) map.set(path, new Map())
+    const lineMap = map.get(path)!
     if (!lineMap.has(c.line)) lineMap.set(c.line, [])
     lineMap.get(c.line)!.push({ comment: c, globalIdx: i })
   }
@@ -57,11 +61,8 @@ export function oldLineOf(change: ChangeData): number | undefined {
   return change.oldLineNumber
 }
 
-export function findByPathSuffix(map: FileCommentMap, path: string): LineCommentMap | undefined {
-  for (const [key, val] of map) {
-    if (path.endsWith(key) || key.endsWith(path)) return val
-  }
-  return undefined
+export function matchesSearch(change: ChangeData, query: string): boolean {
+  return query.length > 0 && change.content.toLowerCase().includes(query.toLowerCase())
 }
 
 export function isDeletedDiffFile(file: {

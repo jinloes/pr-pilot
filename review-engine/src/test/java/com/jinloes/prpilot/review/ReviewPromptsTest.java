@@ -39,6 +39,7 @@ class ReviewPromptsTest {
                             ReviewCritiquePrompts.CRITIQUE_DIRECTIVE,
                             ReviewCritiquePrompts.DROP_REASONS_DIRECTIVE,
                             CopilotSdkRuntime.READ_ONLY_SYSTEM_MESSAGE,
+                            CopilotSdkRuntime.READ_ONLY_AND_MCP_SYSTEM_MESSAGE,
                             CopilotSdkRuntime.TOOL_FREE_SYSTEM_MESSAGE,
                             CopilotSdkRuntime.TOOL_BUDGET_REJECT_MESSAGE,
                             ClaudeService.READ_ONLY_SYSTEM_MESSAGE,

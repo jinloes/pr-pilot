@@ -74,6 +74,14 @@ export const MIRRORS = [
     oneWay: true,
   },
   {
+    what: 'webview request validation (message types, required fields, limits)',
+    sides: [
+      [`intellij-plugin/${JAVA}/ui/BridgeMessageValidator.java`],
+      [`${VSCODE}/bridgeValidation.ts`],
+    ],
+    extra: 'webview/src/bridge/validation.ts checks the other direction and shares the comment rules.',
+  },
+  {
     what: 'diff-coverage trailer grammar (split, header/path format, limits)',
     sides: [[`core/${JAVA}/model/DiffCoverage.java`], ['webview/src/lib/diffCoverage.ts']],
     extra:

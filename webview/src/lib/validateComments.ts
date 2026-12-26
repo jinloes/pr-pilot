@@ -16,6 +16,14 @@ export interface ValidationResult {
 // rather than guess — the prompt warns "a misattributed comment is worse than no comment".
 const SNAP_RADIUS = 3
 
+/**
+ * True for a comment with no file or no line, such as GitHub's comment on a whole file. The engine
+ * publishes these under "General Notes" by itself, so hosts must not also receive them as orphans.
+ */
+export function isGeneralNote(comment: LineComment): boolean {
+  return !comment.file?.trim() || comment.line <= 0
+}
+
 /** Copy of `comment` without a suggested change; the replacement only fits the line it targeted. */
 export function withoutSuggestion(comment: LineComment): LineComment {
   const copy = { ...comment }
@@ -78,15 +86,18 @@ function buildLineIndex(files: FileData[]): Map<string, HunkLines[]> {
   return idx
 }
 
-function findValidLinesForFile(idx: Map<string, HunkLines[]>, file: string): HunkLines[] | null {
-  if (idx.has(file)) return idx.get(file)!
-  const matches: HunkLines[][] = []
-  for (const [key, val] of idx) {
-    // Require a '/' boundary so e.g. "Action.java" does not match "UserAction.java".
-    if (file === key || file.endsWith('/' + key) || key.endsWith('/' + file)) matches.push(val)
+/**
+ * The one diff path that `file` names: the same path, or else the only one where either is a
+ * folder-aligned suffix of the other. The `/` boundary keeps "Action.java" from matching
+ * "UserAction.java". Undefined when several match, because the wrong file is worse than none.
+ */
+export function resolveDiffPath(file: string, diffPaths: Iterable<string>): string | undefined {
+  const matches: string[] = []
+  for (const path of diffPaths) {
+    if (path === file) return path
+    if (file && (path.endsWith('/' + file) || file.endsWith('/' + path))) matches.push(path)
   }
-  if (matches.length === 1) return matches[0]
-  return null
+  return matches.length === 1 ? matches[0] : undefined
 }
 
 function nearestLine(target: number, lines: Set<number>): { line: number; distance: number } | null {
@@ -142,8 +153,7 @@ function resolveLine(
  * - Anything farther becomes an orphan — the host appends it to the body in a
  *   "Comments not attached inline" section instead of attempting an invalid inline POST.
  *
- * Comments with no file or non-positive line are not validated here — `buildCommentArray`
- * on the host already filters those.
+ * - General notes, which have no file or line, are orphans too: no diff row can show them.
  */
 export function validateComments(diff: string, comments: LineComment[]): ValidationResult {
   const files = safeParse(diff)
@@ -151,7 +161,7 @@ export function validateComments(diff: string, comments: LineComment[]): Validat
     const adjusted: LineComment[] = []
     const orphans: LineComment[] = []
     for (const c of comments) {
-      if (!c.file || c.line <= 0 || !c.body) adjusted.push(c)
+      if (!isGeneralNote(c) && !c.body) adjusted.push(c)
       else orphans.push(c)
     }
     return { adjusted, orphans, snappedCount: 0 }
@@ -162,11 +172,15 @@ export function validateComments(diff: string, comments: LineComment[]): Validat
   let snappedCount = 0
 
   for (const c of comments) {
-    if (!c.file || c.line <= 0 || !c.body) {
+    if (isGeneralNote(c)) {
+      orphans.push(c)
+      continue
+    }
+    if (!c.body) {
       adjusted.push(c)
       continue
     }
-    const hunks = findValidLinesForFile(index, c.file)
+    const hunks = index.get(resolveDiffPath(c.file, index.keys()) ?? '')
     if (!hunks) {
       orphans.push(c)
       continue

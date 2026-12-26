@@ -80,7 +80,8 @@ export function host(settings: Record<string, unknown> = {}) {
         };
         const expose = path.basename(file) === 'extension.js'
             ? '\nexports.testHost = {refresh: handleRefreshPRs, select: handleSelectPR, cancelChat: handleCancelChat, generate: handleGenerateReview, '
-                + 'openFile: handleOpenFile, saveRepositoryInstructions: handleSaveRepositoryInstructions, setClient: c => {sidecarClient = Object.assign({}, sidecarClient, c)}};'
+                + 'openFile: handleOpenFile, saveRepositoryInstructions: handleSaveRepositoryInstructions, '
+                + 'receive: ClaudeReviewsViewProvider.prototype.setupMessageBridge, setClient: c => {sidecarClient = Object.assign({}, sidecarClient, c)}};'
             : '';
         runInNewContext(readFileSync(file, 'utf8') + expose, { module, exports: module.exports,
             require: requireLocal, __dirname: path.dirname(file), __filename: file,
@@ -89,6 +90,7 @@ export function host(settings: Record<string, unknown> = {}) {
     }
     const api = load(require.resolve('../src/extension')).testHost as {
         refresh: Handler; select: Handler; cancelChat: Handler; generate: Handler; openFile: Handler; setClient: (value: object) => void;
+        receive: (state: Record<string, unknown>) => void;
         saveRepositoryInstructions: (state: Record<string, unknown>, msg: Record<string, unknown>,
             push: (message: Record<string, unknown>) => void) => Promise<void>;
     };
@@ -152,7 +154,7 @@ export async function generate(options: {
     });
     Object.assign(h.state, {
         activePR: { number: 42, owner: 'acme', repo: 'widget', title: 'Test', body: '' },
-        activeDiff: '', activeValidationDiff: '', activeReviewResult: null, generatedReviews: new Map(),
+        activeDiff: '', activeValidationDiff: '', activeReviewResult: null, shownCommits: new Map(), generatedReviews: new Map(),
         worktreeDir: '/fixture/wt', worktreeKey: 'acme/widget#42',
         ...(options.cachedLocal ? {
             activeDiff: 'cached-local', activeValidationDiff: 'cached-validation',

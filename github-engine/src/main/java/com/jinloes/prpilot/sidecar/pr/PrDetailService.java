@@ -15,7 +15,6 @@ import java.util.regex.Pattern;
 
 /** Loads pull-request metadata without exposing GitHub credentials outside the sidecar process. */
 public final class PrDetailService {
-    private static final Pattern REPOSITORY_SEGMENT = Pattern.compile("[A-Za-z0-9_.-]+");
     private static final Pattern HEX_OBJECT_NAME = Pattern.compile("(?i)[0-9a-f]{40}|[0-9a-f]{64}");
 
     private final GitHubAuthService.TokenResolver tokenResolver;
@@ -236,10 +235,6 @@ public final class PrDetailService {
     }
 
     private static boolean isValidIdentity(String owner, String repo, int number) {
-        return number > 0
-                && owner != null
-                && repo != null
-                && REPOSITORY_SEGMENT.matcher(owner).matches()
-                && REPOSITORY_SEGMENT.matcher(repo).matches();
+        return number > 0 && PromptContext.validRepo(owner, repo);
     }
 }

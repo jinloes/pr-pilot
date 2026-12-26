@@ -6,10 +6,11 @@ active constraint future code must respect.
 ### GitHub and repository RPC contracts
 The engine's repository detector reads local git metadata directly (no git process spawned) to
 resolve the owner/repo for a directory. `GitDirectoryResolver` accepts a standard `.git` directory
-or a `.git` file containing `gitdir: <path>` (relative or absolute), and `GitConfigOriginReader`
-reads `config` from that directory only. It does not follow `commondir`, and `git worktree add`
-keeps `config` in the main repository's Git directory, so a checkout created that way returns
-`config_missing`. `RemoteUrlParser` requires exactly two non-blank path segments (owner and repo),
+or a `.git` file containing `gitdir: <path>` (relative or absolute). `GitConfigOriginReader` reads
+`config` from that directory or, when it holds a `commondir` file (as in checkouts made by
+`git worktree add`), from the main repository's Git directory that the file names. A `commondir`
+that leads nowhere returns `config_missing`.
+`RemoteUrlParser` requires exactly two non-blank path segments (owner and repo),
 including for SCP-style URLs, and does not return the remote's host. Every non-`found` outcome
 (`not_git`, `config_missing`, `origin_missing`, `origin_url_malformed`, `gitdir_malformed`,
 `gitdir_unreadable`, etc.) is a typed,
@@ -31,7 +32,9 @@ domain statuses (`not_installed`, `not_authenticated`, `invalid_base_url`, `rate
 malformed parameters and protocol failures.
 
 The sidecar's `prs/getDetail` capability owns its `gh auth token` lookup and GitHub pull-request
-metadata request. It validates owner/repository path segments, maps malformed GitHub JSON to
+metadata request. Like every PR service, it checks owner and repository with
+`PromptContext.validRepo` before asking for a token, because both go into request paths; names made
+only of dots are refused. It maps malformed GitHub JSON to
 `api_failed`, and returns only title/body, merged status, and nullable head/base repository metadata
 needed for fork-aware worktrees. No token, HTTP response body, or raw exception becomes protocol
 output.
@@ -74,11 +77,15 @@ other token-free domain statuses (`invalid_request`, `invalid_base_url`, `not_in
 `prs/getDetail` does. No token is ever logged, serialized, or included in an error message.
 
 The sidecar's `prs/saveDraftReview`, `prs/submitReview`, and `prs/deleteDraftReview` capabilities
-expose `DraftReviewMutationService` over JSON-RPC. `save` reads the head SHA and pending review
-before writing. On the same head it adopts matching drafts and can PUT a body-only update for
-unchanged comments. Otherwise it requires successful deletion of any prior draft before creation.
-If GitHub rejects inline comments with `422`, the fallback posts no inline objects but keeps the
-findings in hidden metadata and renders detached comments in the body. A retry with unchanged
+expose `DraftReviewMutationService` over JSON-RPC. `save` takes an optional `commitId`, the commit
+whose diff the comment lines refer to, and reads the head SHA only when it is absent. Hosts must
+send it whenever they know it: the same line numbers on a newer commit can point at other code.
+`save` reads the pending review before writing. On the same commit it adopts matching drafts and can
+PUT a body-only update for unchanged comments. Otherwise it requires successful deletion of any
+prior draft before creation. If GitHub rejects inline comments with `422`, the fallback posts no
+inline objects but keeps the findings in hidden metadata and renders detached comments in the body.
+If that is also rejected, a force push may have removed `commitId`, so the comment-free review is
+retried once on the head. A retry with unchanged
 findings and orphan partition recognizes the full fallback body, preserving its visible sections
 and `commentsDropped` flag even when updating the summary or verdict. `DraftReviewCodec` owns
 the stable metadata tag format and short JSON keys used by both hosts. `submit` first reads the

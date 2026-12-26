@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ChangeData } from 'react-diff-view'
 import type { LineComment } from '@/bridge/types'
-import { findByPathSuffix, groupComments, newLineOf, oldLineOf } from './diffHelpers'
+import { groupComments, newLineOf, oldLineOf } from './diffHelpers'
 
 const comments: LineComment[] = [
   { file: 'src/app.ts', line: 4, type: 'issue', body: 'Handle this branch.' },
@@ -11,7 +11,7 @@ const comments: LineComment[] = [
 
 describe('diffHelpers', () => {
   it('groups comments by file and preserves their original indexes', () => {
-    const grouped = groupComments(comments)
+    const grouped = groupComments(comments, ['src/app.ts', 'lib/other.ts'])
 
     expect(grouped.get('src/app.ts')?.get(4)).toEqual([
       { comment: comments[0], globalIdx: 0 },
@@ -33,11 +33,17 @@ describe('diffHelpers', () => {
     expect(oldLineOf(normal)).toBe(6)
   })
 
-  it('finds comments when a diff path and comment path use different prefixes', () => {
-    const grouped = groupComments(comments)
+  it('groups under the diff path when the comment path has a different prefix', () => {
+    const grouped = groupComments(comments, ['packages/reviewer/src/app.ts', 'missing.ts'])
 
-    expect(findByPathSuffix(grouped, 'packages/reviewer/src/app.ts'))
-      .toBe(grouped.get('src/app.ts'))
-    expect(findByPathSuffix(grouped, 'missing.ts')).toBeUndefined()
+    expect([...grouped.keys()]).toEqual(['packages/reviewer/src/app.ts'])
+  })
+
+  it('matches path suffixes only at a folder boundary, and only when one file fits', () => {
+    const comment: LineComment = { file: 'Action.java', line: 1, type: 'issue', body: 'Handle this.' }
+    const paths = (...diffPaths: string[]) => [...groupComments([comment], diffPaths).keys()]
+
+    expect(paths('src/UserAction.java', 'src/Action.java')).toEqual(['src/Action.java'])
+    expect(paths('a/Action.java', 'b/Action.java')).toEqual([])
   })
 })

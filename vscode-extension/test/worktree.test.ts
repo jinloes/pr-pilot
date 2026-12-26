@@ -15,6 +15,7 @@ function makeState(activePR: ActivePR): ViewState {
         activePR,
         activeDiff: '',
         localDiffRevisions: null,
+        shownCommits: new Map(),
         activeValidationDiff: '',
         activeReviewsSummary: '',
         activePrContext: null,

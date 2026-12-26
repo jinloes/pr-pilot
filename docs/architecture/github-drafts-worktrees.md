@@ -7,7 +7,8 @@ active constraint future code must respect.
 `PendingReviewIndex` instances are per caller, but their default `~/.pr-pilot/pending-prs.json` is
 process-global. All reads, mutations, and corrupt-file quarantine operations therefore synchronize
 on a static lock keyed by the normalized index path; do not restore instance-only synchronization or
-introduce a separate write path. The lock map intentionally lives for the IntelliJ application
+introduce a separate write path. Selecting a PR removes its entry when GitHub reports it merged or
+without a pending review, but only if the entry is unchanged since the load started. The lock map intentionally lives for the IntelliJ application
 lifetime, matching the default index lifetime, while distinct temporary paths remain independent
 test seams. Recovery callbacks are likewise path-scoped, but a `WebviewPanel` must close its
 registration on disposal so its bound reload callback cannot outlive the project.
@@ -151,7 +152,9 @@ GitHub's pending review remains the remote source of truth, while each host also
 token-free recovery snapshot before attempting a save (IntelliJ via `DraftRecoveryStore`, VS Code
 via extension `globalState`). A snapshot is restored as dirty state after reopen and retried by the
 normal autosave path; it is cleared only after a confirmed save, submit, delete, or merged-PR
-transition. Replacing inline comments reads the head and existing pending review before deletion,
+transition. Each host remembers the head commit of the diff it last showed per PR (`shownCommits`),
+also after a PR switch, and saves the draft on that commit. Replacing inline comments reads the
+existing pending review before deletion,
 adopts an exact match, uses a documented body-only update when comments are unchanged, and otherwise
 creates the replacement atomically with `comments[]`. If GitHub rejects an inline position, the
 fallback pending review retains all comments in encoded metadata and a visible detached-comment

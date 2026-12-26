@@ -26,6 +26,8 @@ import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class ReviewPipelineServiceTest {
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -436,6 +438,27 @@ class ReviewPipelineServiceTest {
                             request(oneRiskyHunk()), false, false, true, ignored -> {}, null);
 
             assertThat(result).isSameAs(baseline);
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"[]", "{\"verdict\":\"COMMENT\"}", "no JSON at all"})
+        void keepsTheBaselineWhenTheTargetedFollowUpIsMalformed(String reply) throws Exception {
+            FakeProvider provider = new FakeProvider();
+            ReviewResult baseline = new ReviewResult("baseline", "APPROVE", List.of());
+            provider.primaryResult =
+                    new ReviewPassResult(baseline, new InspectionLedger(true, Set.of(), List.of()));
+            provider.completions.add(reply);
+            List<String> statuses = new ArrayList<>();
+            ReviewPipelineService pipeline =
+                    new ReviewPipelineService(
+                            provider, new ChunkedReviewService(), new ReviewCoverageAnalyzer());
+
+            ReviewResult result =
+                    pipeline.review(
+                            request(oneRiskyHunk()), false, false, true, statuses::add, null);
+
+            assertThat(result).isSameAs(baseline);
+            assertThat(statuses).anyMatch(status -> status.endsWith("(1 call failed)"));
         }
 
         @Test

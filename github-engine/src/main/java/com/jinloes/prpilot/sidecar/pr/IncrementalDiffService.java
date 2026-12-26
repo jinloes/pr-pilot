@@ -35,9 +35,7 @@ public final class IncrementalDiffService {
     }
 
     public IncrementalDiffResult get(Params params) {
-        if (params.number() <= 0
-                || !PrDiffService.valid(params.owner())
-                || !PrDiffService.valid(params.repo())) {
+        if (params.number() <= 0 || !PromptContext.validRepo(params.owner(), params.repo())) {
             return IncrementalDiffResult.failure(
                     "invalid_request", "Incremental diff request is invalid.", LIMIT_BYTES);
         }

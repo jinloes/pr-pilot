@@ -819,12 +819,29 @@ public final class SourceInventoryClient {
         }
         for (Map.Entry<String, GitEntry> entry : git.entries().entrySet()) {
             Leaf leaf = physical.get(entry.getKey());
-            Kind expected = entry.getValue().mode().equals("120000") ? Kind.SYMLINK : Kind.FILE;
-            if (leaf == null || leaf.kind() != expected) {
+            boolean link = entry.getValue().mode().equals("120000");
+            // Review worktrees check links out as files holding the target path, so prove that
+            // text like any other tracked content.
+            if (link && leaf != null && leaf.kind() == Kind.FILE) {
+                requireTrackedContent(root, entry.getKey(), entry.getValue(), git, budget);
+                continue;
+            }
+            if (leaf == null || leaf.kind() != (link ? Kind.SYMLINK : Kind.FILE)) {
                 throw new Failure("UNSUPPORTED_GIT_ENTRY", entry.getKey());
             }
         }
         return leaves;
+    }
+
+    /** Returns the SHA-256 of a file after proving that Git tracks exactly these bytes. */
+    private static String requireTrackedContent(
+            Path root, String path, GitEntry tracked, GitSnapshot git, Budget budget)
+            throws IOException {
+        var hash = SourceInventoryFiles.hash(root, path, budget, git.algorithm());
+        if (!hash.gitObjectId().equals(tracked.objectId())) {
+            throw new Failure("CONTENT_MISMATCH", path);
+        }
+        return hash.sha256();
     }
 
     private List<Hash> hashes(Path root, Discovery discovery, GitSnapshot git, Budget budget)
@@ -835,16 +852,11 @@ public final class SourceInventoryClient {
                 continue;
             }
             GitEntry tracked = git.entries().get(entry.getPath());
-            if (entry.getKind() != Kind.FILE
-                    || tracked == null
-                    || tracked.mode().equals("120000")) {
+            if (entry.getKind() != Kind.FILE || tracked == null) {
                 throw new Failure("UNSUPPORTED_GIT_ENTRY", entry.getPath());
             }
-            var hash = SourceInventoryFiles.hash(root, entry.getPath(), budget, git.algorithm());
-            if (!hash.gitObjectId().equals(tracked.objectId())) {
-                throw new Failure("CONTENT_MISMATCH", entry.getPath());
-            }
-            hashes.add(new Hash(entry.getPath(), hash.sha256()));
+            String sha256 = requireTrackedContent(root, entry.getPath(), tracked, git, budget);
+            hashes.add(new Hash(entry.getPath(), sha256));
         }
         if (hashes.isEmpty()) {
             throw new Failure("EMPTY_SOURCE_MODEL", "No source files");
