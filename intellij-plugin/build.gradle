@@ -4,7 +4,7 @@
 buildscript {
     dependencies {
         constraints {
-            classpath 'com.fasterxml.jackson.core:jackson-databind:2.23.0'
+            classpath 'com.fasterxml.jackson.core:jackson-databind:2.23.1'
             classpath 'org.jsoup:jsoup:1.24.1'
         }
     }
@@ -39,7 +39,7 @@ dependencies {
     implementation project(':github-engine')
     implementation project(':review-engine')
 
-    implementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.23.0'
+    implementation 'com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.23.1'
     implementation 'commons-io:commons-io:2.22.0'
     implementation 'org.apache.commons:commons-lang3:3.22.0'
     implementation 'org.apache.commons:commons-text:1.15.0'
