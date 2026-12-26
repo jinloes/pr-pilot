@@ -42,6 +42,8 @@ const VALID_DOCS = {
     '',
   ].join('\n'),
   'CODEMAP.md': '# Code map\n\n- [core](docs/codemap/core.md)\n',
+  'docs/features/README.md': '# Feature specs\n\n- [Drafts](drafts.md)\n',
+  'docs/features/drafts.md': '# Drafts\n\n[← Feature specs](README.md)\n',
   'docs/architecture/hosts.md': [
     '# Hosts',
     '',
@@ -92,7 +94,8 @@ test('githubSlug matches GitHub heading anchors', () => {
 
 test('isAgentDoc covers agent docs and their topic files only', () => {
   for (const file of ['AGENTS.md', 'webview/AGENTS.md', 'ARCHITECTURE.md', 'CODEMAP.md',
-    'docs/architecture/webview.md', 'docs\\codemap\\core.md']) {
+    'docs/architecture/webview.md', 'docs\\codemap\\core.md', 'docs/features/README.md',
+    'docs/features/drafts.md']) {
     assert.equal(isAgentDoc(file), true, file)
   }
   for (const file of ['README.md', 'core/README.md', 'docs/intellij-assisted-review.md',
@@ -169,6 +172,43 @@ test('decision text in ARCHITECTURE.md itself is an error', () => {
 test('topic files must be linked from their root doc', () => {
   const errors = errorsFor({ 'docs/codemap/webview.md': '# webview\n' })
   assert.deepEqual(errors, ['docs/codemap/webview.md: not linked from CODEMAP.md, so agents will not find it'])
+  assert.deepEqual(errorsFor({ 'docs/features/setup.md': '# Setup\n' }), [
+    'docs/features/setup.md: not linked from docs/features/README.md, so agents will not find it',
+  ])
+})
+
+test('links are checked in every doc but not in packaged prompts', () => {
+  const broken = '[x](missing.md)\n'
+  assert.deepEqual(
+    errorsFor({
+      'README.md': broken,
+      'diagrams/flow.md': broken,
+      'review-engine/src/main/resources/review-prompts/rules.md': broken,
+    }),
+    [
+      'README.md:1: broken link missing.md (no missing.md)',
+      'diagrams/flow.md:1: broken link missing.md (no diagrams/missing.md)',
+    ],
+  )
+})
+
+test('source paths named in docs must exist, in full or shortened', () => {
+  const source = { 'core/src/main/java/com/acme/model/Draft.java': '', 'webview/src/App.tsx': '' }
+  assert.deepEqual(
+    errorsFor({
+      ...source,
+      'README.md':
+        '`Draft.java` `model/Draft.java` `core/.../Draft.java` `webview/src/App.tsx` `Foo.java`\n' +
+        '`pending-prs.json` `build/libs/gone.json` `scripts/*.test.mjs`\n```\n`Gone.java`\n```\n',
+    }),
+    [],
+  )
+  assert.deepEqual(
+    errorsFor({ ...source, 'README.md': '# Hi\n\n`Gone.java` `raft.java` `github/.../Draft.java` `docs/gone.json`\n' }),
+    ['Gone.java', 'raft.java', 'github/.../Draft.java', 'docs/gone.json'].map(
+      (path) => `README.md:3: no file matches ${path}`,
+    ),
+  )
 })
 
 test('oversized docs, nested guides, root AGENTS.md, and corpus caps are errors while near-limit docs warn', () => {
@@ -202,7 +242,7 @@ test('oversized docs, nested guides, root AGENTS.md, and corpus caps are errors 
   })
   const extraFiles = {}
   const extraLinks = ['- [core](docs/codemap/core.md)']
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < Math.ceil(AGENT_DOC_CORPUS_MAX_BYTES / 18_000); i++) {
     const name = `mod-${i}.md`
     extraFiles[`docs/codemap/${name}`] = `# ${name}\n\n${'x'.repeat(18_000)}\n`
     extraLinks.push(`- [${name}](docs/codemap/${name})`)

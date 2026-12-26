@@ -18,16 +18,20 @@ import {
 const names = (plan) => plan.checks.map((check) => check.name)
 const gradleTasks = (plan) => plan.checks.find((check) => check.gradle)?.gradle.slice(2) ?? []
 
-test('agent-doc changes run only the agent-docs check', () => {
-  assert.deepEqual(names(planChecks(['PRODUCT.md'])), ['agent docs'])
-  const plan = planChecks(['AGENTS.md', 'docs/architecture/webview.md', 'core/README.md'])
-  assert.deepEqual(names(plan), ['agent docs'])
+test('doc changes run only the docs check', () => {
+  const plan = planChecks([
+    'AGENTS.md', 'PRODUCT.md', 'README.md', 'core/README.md', 'diagrams/architecture.md',
+    'docs/architecture/webview.md', 'docs/features/drafts.md', 'docs/intellij-assisted-review.md',
+  ])
+  assert.deepEqual(names(plan), ['docs'])
   assert.deepEqual(plan.notes, [])
 })
 
-test('other docs need no checks', () => {
-  const plan = planChecks(['core/README.md', 'docs/intellij-assisted-review.md', 'diagrams/architecture.md'])
-  assert.deepEqual(plan.checks, [])
+test('every change runs the docs check and no change runs nothing', () => {
+  for (const file of ['core/src/main/java/Foo.java', 'webview/src/App.tsx', 'scripts/verify.mjs']) {
+    assert.equal(names(planChecks([file]))[0], 'docs', file)
+  }
+  assert.deepEqual(planChecks([]).checks, [])
 })
 
 test('hand-mirrored files add a reminder note', () => {
@@ -47,6 +51,7 @@ test('a core change checks file budgets and every downstream JVM module in build
     ':intellij-plugin:check',
   ])
   assert.deepEqual(names(plan), [
+    'docs',
     'file budgets',
     'gradle :core:check :github-engine:check :review-engine:check :sidecar:check :review-benchmark:check :intellij-plugin:check',
   ])
@@ -103,9 +108,9 @@ test('Playwright image inputs run the pin check and unrelated changes do not', (
   }
 })
 
-test('CI config changes outside workflows add only a lint note', () => {
+test('CI config changes outside workflows add only the docs check and a lint note', () => {
   const plan = planChecks(['.github/dependabot.yml', '.github/scripts/trusted-jdks.sh'])
-  assert.deepEqual(plan.checks, [])
+  assert.deepEqual(names(plan), ['docs'])
   assert.equal(plan.notes.length, 1)
   assert.match(plan.notes[0], /^CI config changed: lint with actionlint, shellcheck, and zizmor /)
 })
@@ -113,7 +118,7 @@ test('CI config changes outside workflows add only a lint note', () => {
 test('workflow changes run everything and add the lint note', () => {
   const plan = planChecks(['.github/workflows/ci.yml'])
   assert.deepEqual(names(plan).slice(0, 4), [
-    'agent docs',
+    'docs',
     'playwright image pins',
     'file budgets',
     'prompt budgets',
@@ -127,7 +132,7 @@ test('workflow changes run everything and add the lint note', () => {
 test('root build files and --all run everything', () => {
   for (const plan of [planChecks(['settings.gradle']), planChecks([], { all: true })]) {
     assert.deepEqual(names(plan).slice(0, 4), [
-      'agent docs',
+      'docs',
       'playwright image pins',
       'file budgets',
       'prompt budgets',

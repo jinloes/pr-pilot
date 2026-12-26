@@ -25,15 +25,16 @@ use `overflow: clip` (and `review-scroll-body` uses `overflow-x: clip`), and pan
 `flex: 1` plus `min-height: 0`; do not replace this with `overflow: hidden` or a nested `height:
 100%` chain because browsers still programmatically scroll `overflow: hidden` ancestors horizontally
 on wide diff tables, and IntelliJ's JCEF Chromium can resolve a flex-stretched parent's
-percentage-height child to content height. Descendant auto-scroll must update its local scroll
-container directly rather than call `scrollIntoView`. Empty `ChatPane` collapses to a compact
+percentage-height child to content height. The chat transcript auto-scrolls by setting its own
+`scrollTop`; `DiffViewer` navigation calls `scrollIntoView` and relies on those `clip` ancestors not
+scrolling. Empty `ChatPane` collapses to a compact
 single-row composer (`EMPTY_CHAT_HEIGHT`) until messages or streaming content arrive, and draft
 regeneration overrides live inside the `Regenerate` confirmation dialog rather than below the diff.
 
-Radix menu actions that launch an alert dialog must defer opening the dialog until the menu's
-`onCloseAutoFocus` phase. Mounting the second modal directly from `DropdownMenuItem.onSelect` can
-leave the closing menu's focus/pointer guards active in embedded JCEF, making the new dialog appear
-unresponsive.
+Radix menu actions that launch an alert dialog keep the `AlertDialog` outside the `DropdownMenu` and
+open it from state set in the item's `onSelect` (`ReviewFooter.tsx`, `DiffViewerRows.tsx`). The
+closing menu's focus/pointer guards can still be active at that moment, so check a new dialog in
+embedded JCEF, where that can make it appear unresponsive.
 
 Embedded webviews must not use browser-native `alert`, `confirm`, or `prompt` dialogs. The shared
 React surface uses the existing Radix dialog primitives, while the standalone VS Code settings
@@ -75,8 +76,9 @@ The "Verify" and "Suggest fix" per-comment actions
 model to return only a bare JSON object (no prose) matching one of two fixed schemas. Both treat the
 supplied diff excerpt as primary evidence but may use provider read-only file tools against the
 detached PR-head worktree when the excerpt is insufficient; they must not use shell, write, network,
-or paths outside that worktree. The excerpt is a single hunk trimmed to ±6 changes around the
-comment, so restricting "Suggest fix" to it made the model return `examplePatch: null` whenever the
+or paths outside that worktree. The excerpt is a single hunk, trimmed to ±6 changes around the
+comment when the hunk has more than 40, so restricting "Suggest fix" to it made the model return
+`examplePatch: null` whenever the
 fix sat in an unseen part of the method. Verification records inspected repository-relative
 files/lines or symbols in `evidence`, which the UI renders so the reviewer can see what was checked
 without exposing tool arguments or file contents; the example fix cites them in `why`. `ChatPane` treats every assistant reply as
@@ -96,12 +98,13 @@ JSON schema changes, `structuredResult.ts`'s parser and field rendering must be 
 
 ### Verify verdicts apply to the comment that was verified, not the latest one
 "Verify" builds a prompt for one comment and dispatches it through the chat pane. Because a reviewer
-can verify several comments before acting on any verdict, `ReviewPane` tags each request with an
-opaque token bound to that comment; `ChatPane` copies the token onto the reply it produces and hands
+can verify several comments before acting on any verdict, `useReviewController` tags each request with
+an opaque token bound to that comment; `ChatPane` copies the token onto the reply it produces and hands
 it back with the parsed `VerifyResult`. Applying resolves the target via `resolveVerifyTarget` —
 object identity first, then `(file, line, body)` — and **no-ops when the comment was since deleted
 or its body edited**, because applying a stale verdict to a different comment is worse than dropping
-it. Only `delete`, and `revise` with non-blank replacement text, render an Apply button; `keep`
+it. The card then says the comment changed and asks the reviewer to run the action again.
+Only `delete`, and `revise` with non-blank replacement text, render an Apply button; `keep`
 changes nothing, so offering one would be misleading. The Verify prompt requires `keep` for an
 `unclear` verdict. If the target source is missing, unrelated changes and empty searches do not
 disprove the draft; direct counterevidence is required. This is a prompt contract, not a parser

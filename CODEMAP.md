@@ -18,7 +18,7 @@ only the map for the module you are changing.
 | Change VS Code host behavior | `vscode-extension/src/extension.ts`, `prHandlers.ts`, `reviewHandlers.ts` | `sidecar*.ts`, `settings.ts`, `settingsView.ts` | `vscode-extension/test/` |
 | Change settings | `intellij-plugin/.../settings/PluginSettings.java` | Both settings UIs, `vscode-extension/package.json`, host readers | IntelliJ settings tests and VS Code settings tests |
 | Change notifications | `intellij-plugin/.../PRNotificationService.java` | `vscode-extension/src/notifications.ts`, both host lifecycle entry points | Notification tests in both hosts |
-| Change local draft/index persistence | `PendingReviewIndex.java`, `DraftRecoveryStore.java`, `SeenPRSet.java`, `vscode-extension/src/draftRecovery.ts` | Both host lifecycle callers; persistence contract in `ARCHITECTURE.md` | Matching IntelliJ and VS Code service tests |
+| Change local draft/index persistence | `PendingReviewIndex.java`, `DraftRecoveryStore.java`, `SeenPRSet.java`, `vscode-extension/src/draftRecovery.ts`, `vscode-extension/src/pendingDraftIndex.ts` | Both host lifecycle callers; persistence contract in `docs/architecture/local-data.md` | Matching IntelliJ and VS Code service tests |
 | Change packaging or releases | `.github/workflows/release.yml`, `vscode-extension/scripts/package-vsix.mjs` (and the `vsce` pin in `vscode-extension/package.json`), module build files | VS Code staging scripts, root Gradle configuration, `docs/architecture/ci.md` | CI workflow commands, sidecar smoke test, extension-host smoke |
 | Change CI checks or workflows | `.github/workflows/`, `.github/scripts/trusted-jdks.sh`, `.github/dependabot.yml` | `docs/architecture/ci.md` (required-check job names, JDK trust, image pins), `scripts/verify.mjs` | actionlint, shellcheck, and zizmor (`Lint workflows`, `zizmor`), `playwright-image.test.mjs`, `verify.test.mjs` |
 | Measure review recall or run stage/canary evals | `review-benchmark/.../benchmark/{ReviewBenchmark,StageEvalRunner,ProviderCanary}.java` | `ReviewStageReplay.java`, `ReferenceComments.java`, `LocalCheckout.java`, `FindingMatcher.java`, `LlmJudge.java` | `review-benchmark/src/test/.../benchmark/` (`StageEvalRunnerTest`, `ProviderCanaryTest`) |
@@ -29,6 +29,7 @@ only the map for the module you are changing.
 ### Root and automation
 
 - `README.md` - User setup, development, checks, and release flow.
+- `PRODUCT.md` - Users, workflows, feature inventory, roadmap, and non-goals.
 - `docs/intellij-assisted-review.md` - Experimental IntelliJ-assisted review, native readiness and
   source-inventory protocol.
 - `AGENTS.md` - Agent workflow, testing rules, and cross-host obligations; `intellij-plugin/`,
@@ -44,7 +45,8 @@ only the map for the module you are changing.
   runtime boundaries, GitHub drafts and worktrees, webview UI, webview bridge and hosts, local data,
   CI and releases) plus the settings reference.
 - `docs/codemap/*.md` - Per-module file maps and the semantic-review lifecycle entry points.
-- `diagrams/` - Mermaid architecture and PR review-generation sequence diagrams.
+- `docs/features/*.md` - One spec per feature: how it works, constraints, known costs and options.
+- `diagrams/` - Mermaid architecture, PR discovery, and review-generation diagrams.
 - `.github/workflows/ci.yml` - Pull-request and `main` gate: Gradle check with JaCoCo, IntelliJ
   plugin verifier, webview and VS Code extension suites, visual regression in the Playwright
   container, extension-host smoke, Windows/macOS host checks, report-only changed-line coverage, and
@@ -70,7 +72,7 @@ only the map for the module you are changing.
   golden findings with nearby and critique-dropped findings, false positives, and a noise-aware
   baseline comparison (`reviewbench-report.test.mjs`, run by the extension runner).
 - `scripts/verify.mjs` - Change-aware verification: `planChecks` maps changed paths to the minimal
-  Gradle/npm checks plus the in-process agent-doc, file-budget, and Playwright image checks, adds
+  Gradle/npm checks plus the in-process doc, file-budget, and Playwright image checks, adds
   hand-mirror, large-file (`largeFileNotes`), and CI-lint reminders, and prints only failing output
   (`verify.test.mjs`, run by the extension runner).
 - `scripts/file-budgets.mjs` - Advisory single-read LF byte guidelines (`32,000` source, `20,000`
@@ -80,6 +82,11 @@ only the map for the module you are changing.
 - `scripts/prompt-budgets.mjs` - Hard LF-byte ceilings and anti-choreography static lint across
   `review-engine/src/main/resources/review-prompts/**` and `review-rules/**` (`prompt-budgets.test.mjs`,
   run by the extension runner and in-process by `verify.mjs`; also runnable directly via `node`).
+- `scripts/compare-prompts.mjs`, `prompt-contracts.mjs`, `prompt-contract-cases.mjs`,
+  `prompt-cases.mjs`, and `prompt-score.mjs` - Offline prompt comparison against a Git revision:
+  contract checks, paired cases, and scoring (`docs/architecture/review-benchmarks.md`; CI runs it in
+  the Gradle job).
+- `scripts/release-version.mjs` - Derives the release version from a `vX.Y.Z` or `vX.Y.Z-rc.N` tag.
 - `scripts/compact-test-reporter.mjs` - Single-line passing reporter and file/test-name filter
   helper shared by `vscode-extension/scripts/run-unit-tests.mjs` and
   `webview/scripts/run-logic-tests.mjs` (`--verbose` restores `spec`; `compact-test-reporter.test.mjs`).
@@ -89,11 +96,12 @@ only the map for the module you are changing.
 - `scripts/host-mirrors.mjs` - `MIRRORS`, the hand-mirrored file pairs no test keeps in sync, and
   the reminders `verify.mjs` prints when one side changes (`host-mirrors.test.mjs`, run by the
   extension runner, which runs every `scripts/*.test.mjs`).
-- `scripts/agent-docs.mjs` - Agent-doc consistency: every `docs/architecture` decision indexed once
-  in `ARCHITECTURE.md`, relative links and anchors resolve, every code map is linked, LF byte caps
-  enforced (`20,000` topic docs, `10,000` root `AGENTS.md`, `8,000` nested `AGENTS.md`, `350,000`
-  total corpus), and early warnings emitted (`agent-docs.test.mjs`, run by the extension runner;
-  also runnable directly via `node`).
+- `scripts/agent-docs.mjs` - Doc consistency. In every Markdown doc, relative links, anchors and
+  source file paths must resolve. In agent docs, every `docs/architecture` decision is indexed once
+  in `ARCHITECTURE.md`, every code map and feature spec is linked from its index, and LF byte caps
+  hold (`20,000` topic docs, `10,000` root `AGENTS.md`, `8,000` nested `AGENTS.md`, `450,000` total
+  corpus) with early warnings (`agent-docs.test.mjs`, run by the extension runner; also runnable
+  directly via `node`).
 - `gradle/intellij-sandbox.gradle` - Lazy installed-IDE selection and separate `runIdeLocal`
   platform/runtime/sandbox wiring; compilation and ordinary `runIde` stay pinned.
 - `gradle/intellij-sandbox-tests.gradle` - Temporary metadata fixtures exercising the production
@@ -103,6 +111,7 @@ only the map for the module you are changing.
 
 - `README.md` - Diagram index and maintenance guidance.
 - `architecture.md` - Host, transport, engine, external-system, and persistence boundaries.
+- `pr-discovery-sequence.md` - PR list loading, review freshness, and notification sequence.
 - `review-generation-sequence.md` - End-to-end PR selection and review-generation sequence.
 
 ### Module maps
@@ -123,11 +132,12 @@ only the map for the module you are changing.
 
 ### Review generation
 
-`ReviewPane`/`App.tsx` -> host bridge -> `ReviewEngineApi` -> `ReviewSessionService` ->
+`ReviewPane`/`App.tsx` -> host bridge -> VS Code: `ReviewEngineApi` -> `ReviewSessionService`;
+IntelliJ: `IntellijClaudeService` ->
 `ReviewPipelineService` -> regenerated protobuf code left out of the diff -> base-commit
 guidance/history/protobuf-schema-delta/call-site enrichment -> direct or chunked primary pass
 (plus optional parallel second reviewer, merged) -> optional bounded supervisor/follow-up ->
-optional `ReviewRulesPass` (trigger selection, one agent per rule) -> contract-index-backed final
+optional `ReviewRulesPass` (trigger selection, up to three YAML rules per agent, beside the primary pass) -> contract-index-backed final
 critique/CI suppression -> status/chunk notifications -> host bridge -> shared webview.
 
 ### GitHub operations

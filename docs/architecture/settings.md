@@ -13,12 +13,12 @@ Full semantics of the persisted settings summarized in
 | `notificationsEnabled` | `false` | Background PR notifications |
 | `notifyReviewRequested` | `true` | Notify when the user's review is requested |
 | `notifyStarredRepos` | `false` | Notify about new PRs in starred repositories |
-| `notificationPollMinutes` | `5` | Notification poll interval in minutes |
+| `notificationPollMinutes` | `5` | Notification poll interval in minutes (both settings UIs accept 1–60) |
 | `reviewModel` | `""` | Claude model; blank uses the CLI default |
 | `reviewModelCopilot` | `"claude-sonnet-4.6"` | Copilot model |
 | `reviewModelAntigravity` | `""` | Antigravity model; blank uses the CLI default |
 | `reviewProvider` | `"claude"` | `claude`, `copilot`, or `antigravity` |
-| `reviewEffort` | `"high"` | Reasoning effort (`none\|low\|medium\|high\|xhigh\|max`, Claude/Copilot) |
+| `reviewEffort` | `"high"` | Copilot reasoning effort (`none\|low\|medium\|high\|xhigh\|max`) |
 | `copilotInheritMcp` | `false` | Inject MCP servers from the trusted Copilot config (Copilot only) |
 | `copilotAutoEnableMcpOnReview` | `false` | Force MCP for Copilot review generation only |
 | `copilotConfigDir` | `""` | Copilot config directory override; blank uses `~/.copilot` |
@@ -44,12 +44,13 @@ Full semantics of the persisted settings summarized in
 - `reviewModelAntigravity` (default `""`; VS Code `pr-pilot.reviewModelAntigravity`) — optional
   Antigravity model slug (such as `gemini-3.1-pro-high` or `claude-sonnet-4-6`); blank lets `agy`
   use its default model. Both hosts populate the picker from `reviews/listAntigravityModels` (`agy
-  models`) with built-in fallback slugs and hide `reviewEffort` while `reviewProvider` is
-  `antigravity`.
+  models`) with built-in fallback slugs and show `reviewEffort` only while `reviewProvider` is
+  `copilot`.
 - `copilotInheritMcp` (default `false`) — explicit capability elevation that injects MCP servers
-  read from the user's trusted Copilot config (`<configDir>/mcp-config.json`) via `setMcpServers`,
-  while retaining the read/MCP-only permission allowlist. On-disk config discovery stays disabled,
-  so the untrusted PR-branch worktree's repo-local `.mcp.json` is never loaded. Copilot-only.
+  read from the user's trusted Copilot config (`<configDir>/mcp-config.json`) via
+  `SessionMcpOptions.setServers`, while retaining the read/MCP-only permission allowlist. On-disk
+  config discovery stays disabled, so the untrusted PR-branch worktree's repo-local `.mcp.json` is
+  never loaded. Copilot-only.
 - `copilotAutoEnableMcpOnReview` (default `false`) — review-only opt-in that forces MCP enablement
   for Copilot review generation even when `copilotInheritMcp` is off; chat still follows
   `copilotInheritMcp`. Copilot-only.
@@ -84,10 +85,10 @@ Full semantics of the persisted settings summarized in
   index derived from the changed files and the same context sections the first pass saw, dropping
   misattributed, unsupported, and CI-duplicated comments. On by default because a misattributed
   comment costs the reviewer more than the extra pass does; disabling it roughly halves review
-  latency. Shared by both providers.
+  latency. Shared by all providers.
 - `reviewSupervisorEnabled` (default `true`; labeled "Re-inspect coverage gaps") — checks the
   primary inspection ledger for unreviewed high-risk hunks and uninspected files, then runs bounded
-  read-only follow-ups: one for selected hunks and up to five whole-file re-reviews. Shared by both
+  read-only follow-ups: one for selected hunks and up to five whole-file re-reviews. Shared by all
   providers.
 - `reviewRulesDirectory` (default `""`; VS Code `pr-pilot.reviewRulesDirectory`; benchmark
   `--rules-dir`) — an absolute local folder of the reviewer's own rules. The engine
@@ -119,10 +120,10 @@ Full semantics of the persisted settings summarized in
   review ignores it. Shared by both hosts.
 - `reviewSecondReviewerEffort` (default `"medium"`; VS Code `pr-pilot.reviewSecondReviewerEffort`,
   values `none|low|medium|high|xhigh|max`) — Copilot reasoning effort for the second reviewer,
-  independent of `reviewEffort`. Both settings UIs show it only when `reviewProvider` is `copilot`
-  (enabled once a Copilot second reviewer is chosen), and hosts send `secondReviewerEffort` on the
-  wire only for Copilot reviews. When omitted on a Copilot review, the engine falls back to the
-  primary Copilot effort or Copilot's default. Shared by both hosts.
+  independent of `reviewEffort`. Both settings UIs show it only when `reviewProvider` is `copilot`;
+  until a Copilot second reviewer is chosen, IntelliJ disables it and VS Code hides it. Hosts send
+  `secondReviewerEffort` on the wire only for Copilot reviews. When omitted on a Copilot review, the
+  engine falls back to the primary Copilot effort or Copilot's default. Shared by both hosts.
 - `experimentalIntellijAssistedReview` (default `false`; VS Code
   `pr-pilot.experimentalIntellijAssistedReview`) — experimental opt-in for IntelliJ-assisted review.
   Each host sends it to the webview as `intellijAssistedEnabled` on every `draftLoaded` and
@@ -138,8 +139,8 @@ Full semantics of the persisted settings summarized in
   experimental, Copilot-only. For each review and chat request, VS Code starts a loopback MCP server
   that answers definition, reference, implementation, type, and symbol lookups through VS Code's
   language services over the user's checkout, and sends it to the engine as `hostCodeIntelligence`.
-  Read only when the request starts. Ignored for Claude and IntelliJ-assisted deep review. **VS
-  Code only:** IntelliJ has no equivalent setting yet. See
+  Read only when the request starts. Ignored for Claude, Antigravity, and IntelliJ-assisted deep
+  review. **VS Code only:** IntelliJ has no equivalent setting yet. See
   [providers.md](providers.md#host-code-intelligence-over-mcp).
 - `reviewGuidanceGlobs` (default `[]`; VS Code `pr-pilot.reviewGuidanceGlobs`, at most 100 entries
   of 500 characters) — extra guidance paths or globs, for repositories whose review rules live

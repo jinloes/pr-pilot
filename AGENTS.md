@@ -6,12 +6,11 @@
   verify its claims against both hosts.
 - Only `AGENTS.md` files give agent instructions. Read nested guides before editing
   `intellij-plugin/`, `webview/` or `vscode-extension/`.
-- As needed, consult `ARCHITECTURE.md` for boundaries, local data and constraints or
-  `CODEMAP.md` for entry points and module paths. Open only relevant linked topics.
+- As needed, consult `docs/features/README.md` for how a feature works and its known costs,
+  `ARCHITECTURE.md` for boundaries, local data and constraints, or `CODEMAP.md` for entry points
+  and module paths. Open only relevant linked topics.
 
 ## Context-window efficiency (264k budget)
-
-Keep the working set comfortably inside a **264k-token context window**:
 
 - Scope reads and searches: use narrow directory/glob searches and `view_range` on larger files.
   `.ignore` hides build, staged, report, and snapshot artifacts from ripgrep.
@@ -21,32 +20,37 @@ Keep the working set comfortably inside a **264k-token context window**:
     (`--verbose` for full `spec` output).
   - Webview: `npm --prefix webview run test:logic -- <name-substring>` or
     `npx --prefix webview vitest run src/components/Foo.test.tsx`.
-- Keep sizes bounded (`scripts/agent-docs.mjs`, `scripts/file-budgets.mjs`,
-  `scripts/prompt-budgets.mjs`, `scripts/verify.mjs`):
+- Keep sizes bounded (scripts in `scripts/`, run by `verify.mjs`):
   - **Doc caps (`agent-docs.mjs`):** `AGENTS.md` <= 10 KB, nested `*/AGENTS.md` <= 8 KB, topic docs
-    <= 20 KB, corpus <= 350 KB (prune stale prose rather than splitting forever).
+    <= 20 KB, corpus <= 450 KB (prune stale prose rather than splitting forever).
   - **Prompt caps (`prompt-budgets.mjs`):** hard LF-byte ceilings and anti-choreography lint on
     `review-engine/src/main/resources/review-prompts/**` and `review-rules/**`.
   - **Advisory code/test targets (`file-budgets.mjs`):** source <= 32 KB and tests <= 20 KB
     (`warnings` only; `LEGACY_CEILINGS` quiets larger files). Split only along real responsibility
-    seams, never artificially (use `view_range` on larger files).
+    seams, never artificially.
 
-## Maintenance rule
+## Documentation
 
-Update docs with each coding task:
+Docs are part of every change. A change that leaves a doc wrong is not done.
 
-- Update `PRODUCT.md` alongside changes to user-facing behavior, limits, host support,
-  maturity or priorities. Keep proposals separate from implemented features.
+1. Search every Markdown file for the old and new names of what you changed
+   (`git grep -n "OldName" -- "*.md"`) and fix what is no longer true.
+2. Update every row that matches:
 
-- Update `CODEMAP.md` or `docs/codemap/*.md` when documented files or entry points change.
-- Record non-obvious constraints as a `###` section in `docs/architecture/*.md`, indexed under
-  `ARCHITECTURE.md` "Key design decisions".
-- Add new persisted settings to `docs/architecture/settings.md`.
-- Update `docs/architecture/local-data.md` (and `ARCHITECTURE.md` if file names change) when
-  persistent files change.
-- Update `diagrams/*.md` and `diagrams/README.md` when boundaries, persistence, or workflows change.
-- Keep file inventories in `docs/codemap/*.md`, design rules in `docs/architecture/*.md`, and each
-  topic doc under 20,000 LF bytes.
+| If you changed | Update |
+| --- | --- |
+| User-facing behavior, limits, host support, maturity or priorities | `PRODUCT.md`; keep proposals separate from implemented features |
+| How a feature works, its code or its limits | Its `docs/features/*.md` spec: delete costs you fixed and add a **Decisions** entry. A new feature needs a spec and an index row |
+| Files or entry points | `CODEMAP.md`, `docs/codemap/*.md` |
+| A non-obvious constraint | A `###` in `docs/architecture/*.md`, indexed in `ARCHITECTURE.md` |
+| A setting, or a persistent file | `docs/architecture/settings.md`, or `local-data.md` |
+| Boundaries, persistence or a workflow | `diagrams/*.md` |
+| Install, run or release steps | `README.md` |
+| CI jobs or workflows | `docs/architecture/ci.md` |
+
+3. Check new text against the code, not another doc. State each fact once and link to it.
+4. `verify.mjs` checks links, file paths, indexes and sizes, not truth. Report which docs you
+   updated, or that none needed it.
 
 ## Host parity obligations
 

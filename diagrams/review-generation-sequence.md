@@ -172,18 +172,18 @@ sequenceDiagram
         Pipeline->>Pipeline: Merge hygiene findings into the draft
     end
 
-    opt Self-critique enabled
+    opt Recall mode (self-critique or a second reviewer)
         Pipeline->>Pipeline: Build contract index from changed files, even for direct/single-batch reviews
         Pipeline->>Provider: Validate findings against bounded context and contract index; confirm or drop recall candidates
         Provider-->>Pipeline: Refined review
+        Pipeline->>Pipeline: Drop unconfirmed low-confidence candidates, then CI duplicates
         Pipeline->>Pipeline: Restore anchored hygiene and rule findings the critique dropped (dedup by file, ±2 lines, category)
         opt prpilot.review.reportDropped=true
             Pipeline-->>Host: One status per draft finding validation dropped
         end
     end
-    Pipeline->>Pipeline: Drop unconfirmed low-confidence candidates and cap the final comment count
 
-    Pipeline->>Pipeline: Validate changed-line anchors and suppress CI duplicates
+    Pipeline->>Pipeline: Validate changed-line anchors when the supervisor is on, suppress CI duplicates, cap the comment count and clear unsafe suggestions
     opt IntelliJ-assisted execution
         Pipeline->>ReviewEngine: Final physical/native authority validation
         Host->>GitHubEngine: Recheck remote head before publication
@@ -223,8 +223,9 @@ sequenceDiagram
 - An incremental request whose diff cannot be trusted reviews the full PR and reports the fallback
   reason. A GitHub failure while fetching the incremental diff becomes `reviewError`.
 - Primary provider failure is terminal.
-- Base-commit enrichment failures (unreachable commit, timeout, non-git directory) review without
-  base guidance or history. Second-reviewer and hygiene-pass failures are ignored.
+- Base-commit enrichment failures (unreachable commit, timeout, non-git directory) are logged and
+  review without base guidance or history. Second-reviewer, hygiene-pass and rule failures are
+  reported as incomplete checks and the review continues.
 - Ordinary supervisor selection, targeted follow-up, and final critique failures keep the best
   valid review. Deep fallback candidates additionally require current engine-owned authority;
   stale native/physical evidence never becomes a success-shaped deep response.

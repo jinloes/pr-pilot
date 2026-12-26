@@ -1,6 +1,8 @@
-// Consistency checks for every AGENTS.md, PRODUCT.md, ARCHITECTURE.md, CODEMAP.md, and
-// the docs/architecture and docs/codemap topic files they index. scripts/verify.mjs runs these
-// in-process whenever one of those files changes.
+// Consistency checks for the repository's Markdown. Every doc must link to files and headings that
+// exist and name source files that exist. AGENTS.md, PRODUCT.md, ARCHITECTURE.md, CODEMAP.md, and
+// the docs/architecture, docs/codemap and docs/features topic files are also indexed and size-capped.
+// scripts/verify.mjs runs these in-process for every change, because moving any file can break a doc.
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -16,18 +18,30 @@ export const ROOT_AGENTS_WARN_BYTES = 9_200
 export const NESTED_AGENTS_MAX_BYTES = 8_000
 export const NESTED_AGENTS_WARN_BYTES = 7_000
 // Bound the whole agent-doc corpus so topic docs are pruned rather than split indefinitely.
-export const AGENT_DOC_CORPUS_MAX_BYTES = 350_000
-export const AGENT_DOC_CORPUS_WARN_BYTES = 325_000
+export const AGENT_DOC_CORPUS_MAX_BYTES = 450_000
+export const AGENT_DOC_CORPUS_WARN_BYTES = 425_000
 
 // Each topic directory must be reachable from its root doc.
-const TOPIC_ROOTS = { 'docs/architecture': 'ARCHITECTURE.md', 'docs/codemap': 'CODEMAP.md' }
+const TOPIC_ROOTS = {
+  'docs/architecture': 'ARCHITECTURE.md',
+  'docs/codemap': 'CODEMAP.md',
+  'docs/features': 'docs/features/README.md',
+}
 const DECISION_INDEX_HEADING = 'Key design decisions'
 const PRODUCT_SECTIONS = [
   'Product vision', 'Target users', 'Product principles', 'Core user journeys',
   'Feature inventory', 'Roadmap', 'Non-goals', 'Success metrics', 'Product decisions',
 ]
 const SKIP_DIRS = new Set(['node_modules', 'build', 'dist', 'out', 'coverage'])
-const MAX_DOC_DEPTH = 3
+// Source files are checked by name alone. Other types need a folder, because docs also name files
+// that exist only at runtime, such as `pending-prs.json`.
+const CODE_PATH =
+  /^(?:(?:[\w.-]+\/)*[\w.-]+\.(?:java|[cm]?js|jsx|tsx?|sh|gradle)|(?:[\w.-]+\/)+[\w.-]+\.(?:md|json|ya?ml|css|html|xml|properties|toml|txt))$/
+// Files docs name that are never in this repository: generated output, provider config and examples.
+const OUTSIDE_PATHS = new Set([
+  '.agents/agents/pr-pilot-reviewer.md', '.agents/hooks.json', '.idea/workspace.xml',
+  'Foo.java', 'OuterClass.java', 'b/Foo.java', 'reports/stryker-incremental.json',
+])
 const LINK = /\]\(\s*<?([^)\s>]+)>?(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)/g
 
 function normalize(file) {
@@ -99,10 +113,18 @@ function linksOf(lines) {
   }))
 }
 
+function codePathsOf(lines) {
+  return lines.flatMap((line, index) =>
+    [...line.matchAll(/`([^`]+)`/g)]
+      .filter((match) => CODE_PATH.test(match[1]) && !match[1].startsWith('./'))
+      .map((match) => ({ path: match[1], line: index + 1 })),
+  )
+}
+
 export function parseMarkdown(text) {
   const lines = blankFencedCode(text.split(/\r?\n/))
   const ids = [...text.matchAll(/\s(?:id|name)="([^"]+)"/g)].map((match) => match[1].toLowerCase())
-  return { headings: headingsOf(lines), links: linksOf(lines), ids }
+  return { headings: headingsOf(lines), links: linksOf(lines), codePaths: codePathsOf(lines), ids }
 }
 
 function decode(value) {
@@ -127,22 +149,50 @@ export function resolveLink(fromFile, url) {
   return { target, anchor }
 }
 
-export function listAgentDocs(repoRoot) {
-  const found = []
-  const walk = (relativeDir, depth) => {
-    const entries = fs.readdirSync(path.join(repoRoot, relativeDir), { withFileTypes: true })
-    for (const entry of entries) {
-      const relative = relativeDir ? `${relativeDir}/${entry.name}` : entry.name
-      if (entry.isDirectory()) {
-        const skip = entry.name.startsWith('.') || SKIP_DIRS.has(entry.name)
-        if (!skip && depth < MAX_DOC_DEPTH) walk(relative, depth + 1)
-      } else if (entry.isFile() && isAgentDoc(relative)) {
-        found.push(relative)
-      }
-    }
+/** Files Git tracks or would track, or every file outside build output when `repoRoot` has no Git. */
+export function repositoryFiles(repoRoot) {
+  const listed = spawnSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+    shell: false,
+  })
+  if (listed.status === 0) {
+    return listed.stdout
+      .split('\0')
+      .filter((file) => file && fs.existsSync(path.join(repoRoot, file)))
+      .sort()
   }
-  walk('', 0)
-  return found.sort()
+  return fs
+    .readdirSync(repoRoot, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => normalize(path.relative(repoRoot, path.join(entry.parentPath, entry.name))))
+    .filter((file) => !file.split('/').some((part) => SKIP_DIRS.has(part)))
+    .sort()
+}
+
+/** Markdown under a `src` folder is packaged prompt or skill text, not documentation. */
+function isDoc(file) {
+  return file.endsWith('.md') && !file.split('/').includes('src')
+}
+
+/**
+ * Returns a predicate for paths written in docs. Docs may shorten a path, so any file whose path
+ * ends with the text matches, and `...` stands for the folders left out.
+ */
+function pathMatcher(files) {
+  const suffixes = new Set()
+  for (const file of files) {
+    const parts = file.split('/')
+    parts.forEach((_, index) => suffixes.add(parts.slice(index).join('/')))
+  }
+  return (written) => {
+    if (OUTSIDE_PATHS.has(written) || written.split('/').some((part) => SKIP_DIRS.has(part))) return true
+    if (!written.includes('/.../')) return suffixes.has(written)
+    const pattern = written.replaceAll('.', '\\.').replaceAll('/\\.\\.\\./', '/(?:.+/)?')
+    const shortened = new RegExp(`(?:^|/)${pattern}$`)
+    return files.some((file) => shortened.test(file))
+  }
 }
 
 function linkProblem(repoRoot, link, resolved, parse) {
@@ -210,7 +260,7 @@ function checkTopicFilesLinked(docs, errors) {
       (root?.links ?? []).map((link) => resolveLink(rootFile, link.url)?.target).filter(Boolean),
     )
     for (const file of docs.keys()) {
-      if (topicDirOf(file) === dir && !linked.has(file)) {
+      if (topicDirOf(file) === dir && file !== rootFile && !linked.has(file)) {
         errors.push(`${file}: not linked from ${rootFile}, so agents will not find it`)
       }
     }
@@ -218,9 +268,9 @@ function checkTopicFilesLinked(docs, errors) {
 }
 
 /**
- * Checks every agent doc under `repoRoot`. Errors are broken links or anchors, gaps in the
- * ARCHITECTURE.md decision index or topic-file links, and docs exceeding their LF-normalized UTF-8
- * byte budget (`ROOT_AGENTS_MAX_BYTES` for root `AGENTS.md`, `AGENT_DOC_MAX_BYTES` for all others);
+ * Checks every doc under `repoRoot`. Errors are broken links or anchors, source paths that do not
+ * exist, gaps in the ARCHITECTURE.md decision index or topic-file links, and agent docs exceeding
+ * their LF-normalized UTF-8 byte budget (`ROOT_AGENTS_MAX_BYTES` for root `AGENTS.md`, `AGENT_DOC_MAX_BYTES` for all others);
  * warnings flag docs approaching the limit (`> AGENT_DOC_WARN_BYTES`).
  */
 export function checkAgentDocs(repoRoot) {
@@ -235,7 +285,8 @@ export function checkAgentDocs(repoRoot) {
     }
     return cache.get(file)
   }
-  const docs = new Map(listAgentDocs(repoRoot).map((file) => [file, parse(file)]))
+  const files = repositoryFiles(repoRoot)
+  const docs = new Map(files.filter(isAgentDoc).map((file) => [file, parse(file)]))
   let totalBytes = 0
   for (const [file, doc] of docs) {
     const size = doc.lfBytes
@@ -273,10 +324,17 @@ export function checkAgentDocs(repoRoot) {
         `${file} is ${size} LF bytes; approaching the ${AGENT_DOC_MAX_BYTES}-byte single-read limit.`,
       )
     }
+  }
+  const pathExists = pathMatcher(files)
+  for (const file of files.filter(isDoc)) {
+    const doc = parse(file)
     for (const link of doc.links) {
       const resolved = resolveLink(file, link.url)
       const problem = resolved && linkProblem(repoRoot, link, resolved, parse)
       if (problem) errors.push(`${file}:${link.line}: ${problem}`)
+    }
+    for (const written of doc.codePaths) {
+      if (!pathExists(written.path)) errors.push(`${file}:${written.line}: no file matches ${written.path}`)
     }
   }
   if (totalBytes > AGENT_DOC_CORPUS_MAX_BYTES) {
@@ -301,7 +359,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   warnings.forEach((warning) => console.error(`warn: ${warning}`))
   errors.forEach((error) => console.error(`error: ${error}`))
   if (errors.length === 0) {
-    console.log(`ok   agent docs (${warnings.length} warning${warnings.length === 1 ? '' : 's'})`)
+    console.log(`ok   docs (${warnings.length} warning${warnings.length === 1 ? '' : 's'})`)
   }
   process.exit(errors.length === 0 ? 0 : 1)
 }

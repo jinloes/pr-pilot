@@ -21,6 +21,8 @@ pipeline stages. It is not shipped with either host.
 - `benchmark/LocalCheckout.java` - Worktree at the reviewed commit and a locally rendered diff,
   bounded at the review limit or, for `--chunked`, the validation limit; `reviewBase` picks the
   candidate base with the smallest diff (tests: `LocalCheckoutTest`, `LocalCheckoutReviewBaseTest`).
+- `benchmark/Finding.java` - One finding from either reviewer: file, line, body and, when validation
+  dropped it, the reason.
 - `benchmark/FindingMatcher.java` - Same-file/nearby-line candidate pairing and one-to-one
   assignment.
 - `benchmark/LlmJudge.java` - Model judge prompt and JSON verdict parsing for candidate pairs.

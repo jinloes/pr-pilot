@@ -63,14 +63,14 @@ Hosts treat a blank value as absent everywhere, and the webview clears the sugge
 comment's text or line changes (see [webview.md](webview.md#suggested-change-preview-and-removal)).
 
 ### Review JSON parsing is self-healing, not all-or-nothing
-`ReviewResultParser.parseReview` (in `review-engine`, shared by both the Claude CLI and Copilot SDK
+`ReviewResultParser.parseReview` (in `review-engine`, shared by the Claude, Copilot and Antigravity
 paths on both hosts — IntelliJ calls it in-process, VS Code via the sidecar's `reviews/generate`)
 tolerates and repairs common model schema deviations instead of rejecting the entire review, which
 previously surfaced as "The model returned an invalid review format" for otherwise-good output.
 Unknown top-level/comment fields are ignored; an over-long `summary` is truncated to 800 chars; a
 comment `body` with embedded newlines is collapsed to one line but otherwise preserved in full; a
-low-confidence `"issue"` (or any low-confidence comment missing a `rationale`) is dropped rather
-than failing the review, while `"issue"` + `"nit"` normalizes to `"suggestion"`; the final
+low-confidence `"issue"`, or an issue, suggestion or low-confidence note missing a `rationale`, is
+dropped rather than failing the review, while `"issue"` + `"nit"` normalizes to `"suggestion"`; the final
 `verdict` is derived from (and corrected to match) the surviving comments rather than trusting the
 model's stated verdict. Only individually-malformed line comments (missing/blank required field,
 invalid enum value) are dropped — one bad comment no longer discards the other 19. A hard parse

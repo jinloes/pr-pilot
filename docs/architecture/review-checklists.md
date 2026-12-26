@@ -131,7 +131,8 @@ added/removed counts, mechanical `<diff_signals>` (`present` vs `none detected` 
 scanned from the diff without exposing raw diff code), and each rule's name, description and
 trigger, and returns `{"triggered":[...]}`. Unknown names are ignored. Any failure or unparseable
 output fails open to every structured rule, because a missed rule is worse than an extra agent.
-Unstructured rules are always selected. At most 25 rules run (the rest are named in a status):
+Unstructured rules are always selected. At most 25 rules run, in load order with built-ins first
+(the rest are named in a status):
 consecutive structured rules are grouped into batches of up to `MAX_STRUCTURED_RULES_PER_BATCH` (3)
 while unstructured `.md` rules stay isolated one per agent, running with MCP off (10 min per batch,
 3 batches concurrently on daemon threads). An agent sees only its rule or batch of rules,
@@ -140,13 +141,15 @@ condensed index for chunked reviews, as the hygiene pass does). Batched findings
 their matching rule via `(rule: <name>)` tags (with deterministic fallback to the batch), anchor-validated, normalized to end their rationale with ` (rule: <name>)`, and merged into the candidate only when non-empty, so a review without rules is unchanged. A failed batch reports each of its rules and continues.
 
 Status lines come only from the calling thread, which polls `checkCancelled` while it waits;
-providers receive a no-op status consumer because host status sinks are not thread-safe. The whole
-phase has a 12-minute deadline. At expiry, queued rules are skipped and running agents are cancelled
-with `Future.cancel(true)`. That interrupt makes Claude's `waitFor` and Copilot's `get` destroy or
-close their run, without calling `cancelCurrentRequest`, whose token is one-way and would abort the
+providers receive a no-op status consumer because host status sinks are not thread-safe. In an
+ordinary review that thread is a pipeline worker, so its statuses are buffered and reach the host
+only after the primary and supervisor passes finish. The whole phase has a 12-minute deadline. At
+expiry, queued rules are skipped and running agents are cancelled with `Future.cancel(true)`. That
+interrupt makes Claude's and Antigravity's `waitFor` and Copilot's `get` destroy or close their run,
+without calling `cancelCurrentRequest`, whose token is one-way and would abort the
 whole review. Findings already collected are kept. User cancellation cancels every agent and
-propagates; `ClaudeService` and `CopilotService` track concurrent runs in sets so one cancel stops
-them all. In deep review, the authority check runs before the selection call and before each agent
+propagates; each provider service tracks its concurrent runs in a set so one cancel stops them all.
+In deep review, the authority check runs before the selection call and before each agent
 submission, and both prompts carry the semantic sections.
 
 Cross-file defect patterns that span files `ChunkedReviewService` may split into separate batches

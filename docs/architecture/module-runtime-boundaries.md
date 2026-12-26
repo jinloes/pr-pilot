@@ -20,10 +20,11 @@ Code equivalent (`globalState`, see [Notification parity](hosts-and-sidecar.md#n
 is a different persistence mechanism entirely, so there is no cross-host code-sharing benefit to
 keeping them in `core`. `github-engine` is a plain Java 21 library with no Spring or IDE APIs; both
 `intellij-plugin` and `sidecar` depend on it. `review-engine` is a plain Java 21 library owning
-Claude/Copilot CLI invocation, prompt building, and review-JSON parsing (`ClaudeService`,
-`CopilotService`, `CopilotModelDiscovery`, `GitWorktreeService`); both `intellij-plugin` and
-`sidecar` depend on it, so AI review generation has exactly one JVM implementation rather than being
-duplicated per host. `github-engine` and `review-engine` depend on `core` for shared models.
+Claude/Copilot/Antigravity CLI invocation, prompt building, and review-JSON parsing (`ClaudeService`,
+`CopilotService`, `AntigravityService`, `CopilotModelDiscovery`, `GitWorktreeService`); both
+`intellij-plugin` and `sidecar` depend on it, so AI review generation has exactly one JVM
+implementation rather than being duplicated per host. `github-engine` and `review-engine` depend on
+`core` for shared models.
 `intellij-plugin` also depends on `core` and no longer needs `jackson-module-kotlin`/`KotlinModule`
 now that `core`'s models are plain Java.
 
@@ -58,7 +59,8 @@ newer than each module's target on every build, including the required `Gradle c
 Each module declares a Java toolchain (`java.toolchain.languageVersion`) rather than
 `sourceCompatibility`/`targetCompatibility`; Gradle derives the target from the toolchain, and
 compiles and tests on a detected JDK of that version whatever JDK runs the Gradle daemon (for
-example, a user-wide `org.gradle.java.home`). Raise a module's floor by changing its toolchain
+example, a user-wide `org.gradle.java.home`). The exception is macOS, where tests run on JDK 25 when
+one is installed, for source-inventory coverage. Raise a module's floor by changing its toolchain
 `languageVersion`; do not set `options.release` or the compatibility properties separately.
 
 ### Java sources compile as UTF-8
@@ -68,8 +70,9 @@ Windows take from the code page: a test literal such as `…` then decodes diffe
 checks, and the test fails only there. Do not set the encoding per module or only on `compileJava`.
 
 ### Threading model
-`ClaudeService`/`CopilotService` (in `review-engine`) are synchronous services. IntelliJ's
-`IntellijClaudeService` adapter owns threading (pooled thread for I/O, EDT for UI callbacks); the
-sidecar's `StdioJsonRpcServer` owns threading for VS Code (single-thread `reviewExecutor` per the
+`ClaudeService`/`CopilotService`/`AntigravityService` (in `review-engine`) are synchronous services.
+IntelliJ's `IntellijClaudeService` adapter owns threading (pooled thread for I/O, EDT for UI
+callbacks); the sidecar's `StdioJsonRpcServer` owns threading for VS Code (a bounded request pool,
+plus the single-thread `reviewExecutor` per the
 [streaming design](sidecar-capabilities.md#sidecar-streaming-async-requests-plus-server-push-notifications),
 JSON-RPC notifications instead of a UI-toolkit callback).

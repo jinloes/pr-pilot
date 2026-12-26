@@ -25,7 +25,9 @@ flowchart LR
     subgraph VsCode["VS Code host - vscode-extension/"]
         EditorPanel["Editor webview panel<br/>extension.ts"]
         SidecarClient["sidecar.ts<br/>JSON-RPC client"]
+        CodeIntel["codeIntelligence*.ts<br/>opt-in lookup server"]
         EditorPanel <--> SidecarClient
+        EditorPanel --> CodeIntel
     end
 
     subgraph RpcAdapter["VS Code transport - sidecar/"]
@@ -76,6 +78,7 @@ flowchart LR
     Worktrees <--> Checkout
     BaseContext -. read-only base-commit git objects .-> Checkout
     Pipeline <--> Provider
+    Provider -. "Copilot only: loopback MCP lookups" .-> CodeIntel
     Outcomes --> OutcomeData
     ToolWindow --> HostState
     EditorPanel --> HostState
@@ -155,7 +158,7 @@ flowchart LR
     Retained["Durable exact-head worktree and OS lease"]
     Collector["SemanticReviewService: physical coverage + native READY"]
     Skills["Pinned full skills; trusted instructions"]
-    Pipeline["Both providers and every pipeline stage"]
+    Pipeline["Every provider and pipeline stage"]
     Final["Revalidate before final delivery"]
     UI --> Hosts --> Lifecycle --> Retained
     Retained --> Collector --> Pipeline --> Final

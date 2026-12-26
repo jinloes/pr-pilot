@@ -5,7 +5,7 @@ sequenceDiagram
     actor Reviewer
     participant UI as Shared webview
     participant Host as IntelliJ adapter or VS Code sidecar client
-    participant Engine as PrListService
+    participant Engine as github-engine (PrListService)
     participant CLI as GitHub CLI
     participant REST as GitHub REST API
     participant Freshness as PrReviewStatusService
@@ -13,10 +13,12 @@ sequenceDiagram
 
     Reviewer->>UI: Refresh or change state/scope
     UI->>Host: refreshPRs(state, searchScope)
+    Host->>Engine: repo/detect(project or first workspace folder)
+    Engine-->>Host: owner/repo from the origin remote, or none
     Host->>Engine: prs/list(baseUrl, state, scope, currentRepo)
     Engine->>CLI: Resolve token for validated GitHub origin
     CLI-->>Engine: Token (engine-only)
-    Engine->>REST: Search pull requests (maximum 50)
+    Engine->>REST: Search pull requests (request 51, keep 50)
     REST-->>Engine: Token-free PR summaries
 
     alt Search succeeded with results
@@ -29,6 +31,9 @@ sequenceDiagram
         Freshness-->>Engine: Per-PR freshness and list availability
     else Empty result
         Engine->>Engine: No enrichment request
+    else Token or search failed
+        Engine-->>Host: Token-free failure status
+        Host-->>UI: setupRequired, and stop here
     end
 
     alt Enrichment complete
@@ -36,12 +41,18 @@ sequenceDiagram
     else Viewer, GraphQL, or row data unavailable
         Engine-->>Host: Successful list with UNAVAILABLE states, available=false
     end
-    Host-->>UI: prListLoaded with token-free status fields
-    UI-->>Reviewer: Title-first rows, readable badges, or one degraded notice
+    Host->>Host: Probe the selected provider CLI (ProviderSetupProbe)
+    alt Provider missing or signed out
+        Host-->>UI: setupRequired instead of the list
+    else Provider ready or unverified
+        Host-->>UI: prListLoaded with token-free status fields
+        UI-->>Reviewer: Title-first rows, readable badges, or one degraded notice
+    end
 
-    opt Pull request opened from a notification
-        Host->>Engine: prs/search (freshness intentionally not fetched)
-        Engine-->>Host: Summary with UNAVAILABLE review status
+    opt Notification poll, then Open in PR Pilot
+        Host->>Engine: prs/search during the poll (freshness intentionally not fetched)
+        Engine-->>Host: Summaries with UNAVAILABLE review status
+        Reviewer->>Host: Open in PR Pilot
         Host-->>UI: activatePR(source=notification)
         alt Existing list row has known freshness
             UI->>UI: Preserve the known freshness state

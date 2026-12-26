@@ -12,7 +12,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { checkAgentDocs, isAgentDoc } from './agent-docs.mjs'
+import { checkAgentDocs } from './agent-docs.mjs'
 import {
   SOURCE_FILE_MAX_BYTES,
   TEST_FILE_MAX_BYTES,
@@ -93,7 +93,7 @@ export function largeFileNotes(repoRoot, changedPaths) {
 // Checks that run inside this process rather than as a child command.
 const IN_PROCESS = {
   docs: {
-    describe: 'agent-doc links, decision index, and sizes (scripts/agent-docs.mjs)',
+    describe: 'doc links, source paths, indexes, and sizes (scripts/agent-docs.mjs)',
     run: (repoRoot) => checkAgentDocs(repoRoot),
   },
   playwrightImage: {
@@ -221,7 +221,8 @@ export function planChecks(changedPaths, options = {}) {
   }
 
   const checks = []
-  if (everything || files.some(isAgentDoc)) checks.push({ name: 'agent docs', inProcess: 'docs' })
+  // Docs name source files, so moving or deleting any file can break them.
+  if (everything || files.length > 0) checks.push({ name: 'docs', inProcess: 'docs' })
   if (everything || files.some(isPlaywrightImageInput)) {
     checks.push({ name: 'playwright image pins', inProcess: 'playwrightImage' })
   }

@@ -2,8 +2,9 @@
 
 Maintainer and advanced-user documentation for the optional IntelliJ-assisted review mode and its
 source-inventory prerequisite. The mode is experimental, off by default, and supported only with
-IntelliJ IDEA 262+; ordinary reviews need none of this. See the [README](../README.md) for the
-user-facing overview.
+IntelliJ IDEA 262+ on macOS or Linux; its trust checks need POSIX file permissions, so setup always
+fails on Windows. Ordinary reviews need none of this. See the
+[feature spec](features/deep-review.md) for the workflow and its limits.
 
 ## Internal source inventory prerequisite
 
@@ -60,8 +61,8 @@ It contains only the inventory classes, bounded runner and existing Jackson depe
 no IntelliJ, Spring, Copilot, dependency manifest/classpath or test code.
 The parent launches `JAVA -Xmx256m -jar WORKER --worker ROOT HEAD GIT IJCTL CONFIG SERVER NONCE PRIVATE_DIR`.
 Child environments are cleared: only explicit HOME/PATH/private TMPDIR/TMP/TEMP
-(and SystemRoot on Windows) are supplied. Ambient JVM/Node/Git/provider options
-are not forwarded. Git also disables optional locks, prompts, fsmonitor and untracked cache.
+are supplied. Ambient JVM/Node/Git/provider options are not forwarded. Git also disables
+optional locks, prompts, fsmonitor and untracked cache.
 Processes run in owner-only storage outside ROOT; Git uses `-C ROOT`.
 Owned descendants are recorded and terminated/waited before private requests are removed,
 including timeout and interruption. Worker stdout is a strict 1 MiB aggregate-capped
@@ -102,7 +103,8 @@ accepted. Missing setup fails closed; PR Pilot never installs tools.
 The separate optional `pr_pilot_review_snapshot` schema-2 tool supports STATUS, CAPTURE and
 VERIFY. STATUS returns ARMING while receipts are collected, then MANUAL_SYNC_REQUIRED:
 manually sync only after arming. A paired successful import with unchanged settings can
-establish a project-lifetime baseline. Settings-document changes invalidate that baseline
+establish a project-lifetime baseline, after which STATUS returns ELIGIBLE. Settings-document
+changes invalidate that baseline
 even if an edit is reverted without a VFS event. Settings-list/VFS changes, failed/cancelled
 reloads and close/reopen also require rearming and another manual sync.
 
@@ -121,24 +123,25 @@ PR Pilot settings (IntelliJ IDEA: **Settings/Preferences > Tools > PR Pilot**; V
 `pr-pilot.experimentalIntellijAssistedReview`). While it is off, the controls below are hidden and a host
 rejects any IntelliJ-assisted request instead of running an ordinary review. Then, with a PR
 selected, expand **Review instructions (optional) → Advanced review options**, enable
-**IntelliJ-assisted review**, then Generate. Preparation returns a retained exact-head worktree and
-pauses; no provider is running.
+**IntelliJ-assisted review**, then **Generate Review**. Preparation returns a retained exact-head
+worktree and pauses; no provider is running.
 
 1. Manually open that exact worktree in a supported IntelliJ 262+ instance with the native tools
    installed and MCP enabled. VS Code uses this separate IntelliJ project too.
 2. Decide whether to trust the PR's build files. **Import/sync can execute code from the PR.**
    Neither PR Pilot nor its pinned skills performs this trust decision, import, save or indexing.
-3. Select the exact server in the setup panel. Finish import/indexing and resolve dirty documents.
-   On a newly armed project, perform a fresh manual sync so START/SUCCESS can establish readiness.
-4. Press **Continue**. PR Pilot refetches the remote head/diff, checks saved settings and binds
-   physical source coverage plus native readiness before launching the selected Claude or Copilot.
-5. A readiness failure leaves setup available for **Retry** after you resolve it. A changed head
-   requires a new preparation. **Use ordinary review instead** is an explicit separate action,
-   never an automatic downgrade. **Cancel** abandons the operation but retains the worktree.
+3. Select the exact server under **Configured MCP server**. Finish import/indexing and resolve dirty
+   documents. On a newly armed project, perform a fresh manual sync so START/SUCCESS can establish
+   readiness.
+4. Press **Continue / Retry**. PR Pilot refetches the remote head/diff, checks saved settings and
+   binds physical source coverage plus native readiness before launching the selected provider.
+5. After a readiness failure, resolve it and press the button again. A changed head requires a new
+   preparation. **Use ordinary review instead** is an explicit separate action, never an automatic
+   downgrade. **Cancel IntelliJ-assisted review** abandons the operation but retains the worktree.
 
 Evidence remains provisional until final delivery checks pass. Later import, settings, VFS,
 source, index or project-instance changes invalidate deep authority, including after an earlier
-candidate was generated. Both providers receive the same bounded collector evidence and full
+candidate was generated. Every provider receives the same bounded collector evidence and full
 bundled, MIT-licensed IntelliJ connection/code-intelligence skills pinned to upstream
 `34ec93ad2f9dcd3177a3ffb48eebecbee7512fb4`; repository text cannot change the closed tool policy.
 The bundle does not grant builds, terminal writes, dependency installation or inherited MCP.
@@ -267,10 +270,8 @@ print("Retain private evidence:", evidence)
 ```
 
 This raw recipe is for a manually controlled disposable fixture, not a substitute
-for the secure engine consumer or an atomic filesystem snapshot. Automated worker integration tests
-exercise the actual `collect` method, fixed child process and Git reconciliation, while manual live-IDE
-verification records real native membership using raw ijctl. Neither proves import/index
-readiness. Keep raw evidence private and delete its temporary request files when
+for the secure engine consumer or an atomic filesystem snapshot, and it does not prove
+import/index readiness. Keep raw evidence private and delete its temporary request files when
 finished.
 
 Within 180 seconds, repeat VERIFY with a fresh nonce after omitting a hash or
@@ -311,10 +312,5 @@ environment. Delete its fixed `request.json` and directory only after all owned
 processes exit. Prefer `collect`, which owns timeout/cancellation and cleanup.
 Require all tracked sources (including extensionless and re-included leaves);
 repeat with virtual-only roots/leaves and the contamination controls above.
-Raw ijctl output alone is not worker coverage. Live 262/native-index and ordinary
-261/MCP-disabled checks remain required; unit seams are not their substitutes.
-
-The integrated collector consumes this discovery/coverage rather than assuming a file manifest
-or module digest. Native import/readiness remains an independent gate, with collection,
-provider-stage and delivery revalidation. Manual scripts above diagnose these lower-level
+Raw ijctl output alone is not worker coverage. These manual checks diagnose the lower-level
 authorities; they do not replace the actual host workflow or installed-provider verification.

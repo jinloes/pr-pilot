@@ -66,15 +66,17 @@ read from the worktree or head tree, so a PR cannot inject policy by editing gui
 edits remain review evidence only. Any failure (not a git work tree, malformed SHA, unreachable
 commit, timeout) degrades to an unenriched review; only cancellation propagates. Call sites are
 whole-word matches (`ChangedSymbols` picks declarations from removed lines and hunk-header context,
-skipping test files) in unchanged files; they are labeled as candidates to confirm and run last on
-their own sub-budget so large repositories cannot starve guidance or history. When the diff adds an
+skipping test files) in unchanged files; they are labeled as candidates to confirm and run beside
+the guidance, history and schema steps on their own 30-second sub-budget, so large repositories
+cannot starve those steps. When the diff adds an
 enum, TypeScript union, or sealed-hierarchy variant (`ChangedEnumVariants`), `BaseCommitContext`
 also queries unchanged files mentioning that type for `switch`/`when`/`match` lines so unhandled or
 default dispatch arms stay visible even past `MAX_LISTED_REFERENCES`. Changed `.proto` files get a
 computed schema delta; see [proto-review.md](proto-review.md). Configured guidance globs
 (`PRReviewRequest.guidanceGlobs`, from the active profile's or default `reviewGuidanceGlobs`) are
-additive to the defaults: each becomes a literal pathspec prefix (`..`, absolute, and
-wildcard-leading globs read nothing) read only from `baseSha`. No repository-specific path is built
+additive to the defaults: each becomes a literal pathspec prefix read only from `baseSha` (`..`,
+absolute, and wildcard-leading globs add no location to search, so they match only files the
+defaults already list). No repository-specific path is built
 in; a repo whose rules live elsewhere (for example `.review/ai-agent/*.md`) configures that glob.
 Resolved base-commit guidance replaces host-supplied `repoGuidelines` unless the base commit yields
 none.
@@ -83,7 +85,8 @@ none.
 Recall is traded for precision in one place only: the final critique. When self-critique is on or a
 second reviewer is configured, the review prompt allows a bounded number of low-confidence
 `candidate` findings that the critique must confirm or drop; unconfirmed candidates never reach the
-user, even when critique itself fails. An optional second reviewer (`secondReviewerModel`, resolved
+user, even when critique itself fails. A second reviewer therefore runs the critique even when
+`reviewSelfCritique` is off. An optional second reviewer (`secondReviewerModel`, resolved
 from the active provider's saved second-reviewer setting and executed on a dedicated provider
 instance matching the primary `claude`, `copilot`, or `antigravity` provider) runs the same request
 in parallel with the primary; its findings are merged and deduplicated with the primary's before
@@ -122,8 +125,12 @@ the old "drop a low-confidence issue" rule could never match anything. It now re
 surviving low-confidence comment to be confirmed and raised, or dropped.
 
 `ReviewPrompts.PROMPT_VERSION` is derived automatically by SHA-256 hashing every packaged prompt
-resource (`src/main/resources/review-prompts/`), section preface, language and triggered checklist,
-and bundled review rule, so any prompt edit segments `review-outcomes.jsonl` without manual bumps.
+resource (`src/main/resources/review-prompts/`), the protobuf, generated-code and weakened-test
+prefaces, each language and triggered checklist, bundled review rule, provider system message and
+tool limit, so editing any of them starts a new version in `review-outcomes.jsonl` without a manual
+bump. The other section prefaces, written inline in `appendContextSections` and the hygiene and
+rule-review prompts, and the supervisor's selection prompt are not hashed, so editing one leaves the
+version unchanged.
 Pass B appends `BUG_HUNT_CHECKLIST` (the defect classes a generic "look for bugs" instruction skips,
 including evidence-gated security classes), `LanguageChecklists` entries for only the languages the
 diff changes, and
@@ -153,8 +160,9 @@ pass is told they are not style findings so it keeps them. In recall mode (self-
 reviewer) the review prompt runs only passes A and B and directs selective context, sibling, and
 symbol-definition lookup within the tool budget without mandating whole-file reads of every changed
 file; the hygiene rules move to a dedicated
-read-only hygiene pass (`ReviewHygienePrompts`) that runs after the review/supervisor
-passes and before the critique, with non-`"issue"` hygiene suggestions capped at
+read-only hygiene pass (`ReviewHygienePrompts`) that runs beside the review and supervisor
+passes (after them in a deep review) and joins the draft before the critique, with
+non-`"issue"` hygiene suggestions capped at
 `ReviewPipelineFindings.MAX_HYGIENE_SUGGESTIONS` (3). Bundling them into the main prompt let the
 semantic passes crowd
 them out. Its findings are anchor-validated against the diff, suggestion-capped, and merged into the
@@ -189,7 +197,7 @@ When wrapping untrusted payloads in XML-like tags (including JSON-serialized sec
 `<follow_up_directives>`), escape closing tags case- and whitespace-insensitively and neutralize
 forged reserved structural/trusted tags inside the payload to prevent tag breakout. Supervisor
 `<follow_up_directives>` is rendered as an engine-owned section outside `<custom_instructions>`, and
-chat `<turn>` tags are neutralized inside `<conversation_history>` turns without altering generic
+chat `<turn>` tags are neutralized inside earlier turns without altering generic
 `<Turn>` types in diffs. PR titles in `<pr_metadata>` are normalized to a single line and
 null-guarded. Repository guidelines, PR metadata, descriptions, diffs, prior reviews, and chat
 context remain untrusted reference data even when tag escaping is applied; the latest
@@ -198,8 +206,10 @@ constraints. The chat builder retains only ten history turns and bounds each tur
 description, review comments, diff, attachment, and current request before provider execution. Provider capability isolation is the primary
 security boundary.
 
-Review prompts permit only evidence supplied in the prompt and require a fixed JSON contract. Both
-provider parsers reject unknown fields, incomplete line comments, invalid enums, oversized values,
-low-confidence issues, low-confidence comments with no stated rationale, and verdict/comment
-mismatches before review data reaches the UI. Verify-comment and example-fix prompts use tagged
+Review prompts permit only evidence from the prompt, the PR worktree and permitted read-only MCP
+lookups, and require a fixed JSON contract. The parser all providers share drops incomplete line
+comments, invalid enums, low-confidence issues and low-confidence comments with no stated rationale,
+and repairs lesser deviations, before review data reaches the UI (see
+[review-findings.md](review-findings.md#review-json-parsing-is-self-healing-not-all-or-nothing)).
+Verify-comment and example-fix prompts use tagged
 reference data and strict JSON response shapes for the same reason.

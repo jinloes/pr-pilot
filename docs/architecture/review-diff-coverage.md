@@ -45,12 +45,12 @@ the shared golden fixture `core/src/test/resources/diff-coverage/trailer.golden.
 trailer the engine could have written; anything else is ordinary diff text with complete coverage.
 The trailer rides in-band so RPC, host, and bridge shapes stay unchanged. `PRReviewRequest` strips
 it into `diffCoverage`, and every request copy (semantic context, chunk batches, reconciliation,
-supervisor follow-up) preserves it. Review and critique prompts for both providers then add an
+supervisor follow-up) preserves it. Review and critique prompts for every provider then add an
 escaped `<omitted_files>` section, listed as untrusted reference data. Its trusted preface states
 the count and budget, says those files were not reviewed, and forbids comments on them. It also
 requires the summary to state the unreviewed count; the posted review body is not edited
-deterministically. Comments the model still places on omitted files become orphans through the
-normal validation path.
+deterministically. Comments the model still places on omitted files are removed by
+`ReviewAnchorValidator` when the supervisor is on, and otherwise become orphans in the webview.
 
 Chat lists the omitted files and reads them from the PR worktree, and the display keeps the 250 KB
 review diff; the banner and chat label describe those limits instead of claiming a full diff.
@@ -90,9 +90,9 @@ hidden files.
 ### Review quality gate and chunked review mode
 The webview runs a `Review Quality Check` pass automatically over the current draft and validation
 diff to flag trust risks (unanchored comments, low-evidence high-severity findings, and missing
-rationale metadata). When risks are present it surfaces a non-blocking badge (`N trust risks
-detected — Review`) that expands to a panel with one-click in-memory repairs (`remove unanchored`,
-`add rationale placeholders`, `downgrade high-risk issues`); a clean draft shows no nag. The check
+rationale metadata). The footer's non-blocking `Review quality` control shows `N risks` or
+`No risks` and opens a panel with one-click in-memory repairs (`Remove unanchored comments`,
+`Drop comments without rationale`, `Downgrade low-evidence issues`). The check
 remains non-blocking, but the submit dialog now requires an explicit reviewer acknowledgement
 checkbox whenever unresolved trust risks remain.
 
@@ -110,8 +110,9 @@ batch summaries rather than silently presenting a locally sliced merge as global
 output. The recommendation is honest about coverage: it cites "Chunked review includes N changed
 file(s) that single-pass review omits." only when the validation diff omits fewer files than the
 review diff, and says "Chunked review would not add coverage." when the review diff is incomplete
-but chunking gains nothing. The unchanged file-count and changed-line size heuristics can still
-recommend chunking. No recommendation ever enables chunked mode without the reviewer selecting the
+but chunking gains nothing. The pane says "Recommended for this PR: chunked review." only when
+chunking adds files; the file-count (8) and changed-line (300) heuristics change only the reason
+text. No recommendation ever enables chunked mode without the reviewer selecting the
 option.
 
 ### Bounded review supervision
@@ -143,14 +144,15 @@ anchors. When enabled:
 - The engine authors the follow-up objectives and allows six-minute, read-only worktree passes with
   MCP disabled. A failed batch is logged and skipped without discarding other batches. Baseline and
   follow-up findings are merged and deduplicated. The supervisor always reports a status naming how
-  many files and hunks it re-reviewed, the findings found, and any failed calls (or that no
-  follow-up was needed); each mentions "finding" so the recall benchmark records it as a stage.
-- `ReviewAnchorValidator` removes findings not attached to changed new-side lines before the
-  existing final critique and CI suppression gates run once. Chunked reviews use their bounded
-  contract index for the final critique rather than re-sending the full diff.
+  many files and hunks it re-reviewed, the findings found, and any failed follow-up calls (or that no
+  follow-up was needed); each mentions "finding" so the recall benchmark records it as a stage. A
+  failed prioritization call and files past the thirty-file limit are only logged.
+- `ReviewAnchorValidator` removes findings not attached to changed new-side lines before supervision
+  and again after the critique. Every review's final critique sees the bounded contract index (at
+  most 80 changed lines per file and 120,000 characters) rather than the full diff.
 
 The primary pass remains terminal on failure. Supervisor selection, follow-up, and final critique
-I/O or parse failures keep the best available review; interruption is always propagated. Aggregate
+I/O or malformed-JSON failures keep the best available review; interruption is always propagated. Aggregate
 logs contain counts and elapsed time only, never paths, snippets, prompts, directives, or tool
 arguments. User-visible activity reports generic stages (`Checking review coverage...`,
 `Prioritizing missed areas...`, and `Inspecting missed areas...`) rather than model reasoning.

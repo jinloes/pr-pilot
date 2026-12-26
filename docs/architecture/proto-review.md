@@ -76,8 +76,8 @@ reported as `unparsed`, never compared against the wrong version. The merge base
 the pull request head, as it is in a review worktree. Elsewhere, schemas come out `unparsed`.
 
 Unlike guidance, the old side may be an earlier head of the pull request. Only a structural summary
-at the diff's own trust level is derived from it, never guidance or instructions. The step runs after
-guidance and history and before call sites, on its own 30-second share of the overall bound. A review
+at the diff's own trust level is derived from it, never guidance or instructions. The step runs beside
+the guidance, history and call-site steps, on its own 30-second share of the overall bound. A review
 that changes no `.proto` file runs no extra git command. A read failure or timeout turns the affected
 schemas into `unparsed` entries and costs none of the other base-commit context.
 

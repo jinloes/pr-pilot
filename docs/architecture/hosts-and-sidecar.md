@@ -45,7 +45,9 @@ the same PR. Worktree creation is a single coalesced future per PR key and epoch
 switching, or disposing invalidates an in-flight lease, fails all coalesced waiters, and makes a
 late creator remove its worktree instead of installing it. A worktree stores only directory
 coordinates; every review/chat operation creates its own provider adapter so cancellation and
-completion cannot cross-talk between operations. Chat uses its own monotonically increasing request
+completion cannot cross-talk between operations. VS Code keeps one active provider operation per
+view, so a new review cancels a running chat answer and a new question cancels a running review;
+IntelliJ runs both. Chat uses its own monotonically increasing request
 ID, snapshots runtime settings and history before awaits, and only the current request may append
 history or publish chunks/results/errors. A user stop (`cancelChat` with the active chat
 `operationId`) cancels the provider operation only when the host owns that ID and keeps the
@@ -57,30 +59,36 @@ When host-specific logic changes in IntelliJ or VS Code, update the paired imple
 other host. The mapping table and enforcement workflow live in `AGENTS.md`.
 
 ### First-run onboarding path
-When startup PR loading fails, hosts push a `setupRequired` bridge message with actionable detail
-instead of silently failing. Supported reasons are `gh_not_installed`, `gh_not_authenticated`, and
-`load_failed` (non-auth load errors). When this message arrives before the first successful PR-list
+When PR loading fails or a setup check does not pass, hosts push a `setupRequired` bridge message
+with actionable detail instead of silently failing. Supported reasons are `gh_not_installed`,
+`gh_not_authenticated`, `provider_not_installed`, `provider_not_authenticated`,
+`draft_index_unavailable` (IntelliJ only, for an unreadable `pending-prs.json`), and `load_failed`
+(any other load error). When this message arrives before the first successful PR-list
 load of the session, or with any reason other than `load_failed`, the app shows the full-pane
 setup/error screen with its checklist and Refresh. After a successful load, `load_failed` instead
 shows an inline, dismissible PR-list banner with Retry, keeping the last results, the review pane,
 chat, and submit controls usable; `App` and `PRList` apply the same rule. Shared-engine domain
-messages and each host's error mapper preserve actionable authentication guidance; VS Code
-additionally classifies setup-worthy auth failures in `classifySetupAuthError`. The VS Code host
+messages and each host's error mapper preserve actionable authentication guidance. Each host picks
+the reason from the error text: `PRToolWindowFactory.classifySetupFailure` in IntelliJ and
+`classifySetupAuthError` in VS Code. The VS Code host
 also triggers an initial `handleRefreshPRs` call immediately after the editor panel's webview is
 initialized (`initializeWebview`) so the webview never hangs on its initial loading state.
 
 The setup screen is a guided in-app wizard with host detection. Both hosts expose status re-check,
 settings, and auth-guide actions; VS Code additionally supports one-click `gh auth login` automation
 via a `runAuthLogin` bridge action that opens an integrated terminal and runs the command. After the
-first successful load (or a recovery from `setupRequired`), the shared PR list shows a one-time
-success coach banner that points users at scope switching and the `PR-DRAFT` vs `REV-DRAFT` mental
-model.
+first successful load (or a recovery from `setupRequired`), the shared PR list shows a dismissible
+`ReadinessCoach` banner that says whether the provider is ready or its sign-in is unchecked.
 
 ### Notification parity
-Background PR notifications are available in both hosts and are off by default. The first poll seeds
-existing PRs silently. Both hosts support review-requested PR notifications and optional
+Background PR notifications are available in both hosts and are off by default. IntelliJ starts
+polling when a project opens (`PRNotificationStartup`). The VS Code manifest has no startup
+activation event, so polling starts only after the PR Pilot view or a PR Pilot command has activated
+the extension in that window. The first poll seeds existing PRs silently: VS Code seeds each source
+on its own first success, while IntelliJ seeds nothing until every enabled source succeeds in one
+poll. Both hosts support review-requested PR notifications and optional
 starred-repository PR notifications, using the persisted settings listed in
-[Settings](settings.md#fields). Each notification is labeled with its provenance (`Review requested`
+[Settings](settings.md#summary). Each notification is labeled with its provenance (`Review requested`
 vs `★ Starred repo`) so a starred-repo PR — which need not appear in the main list's current-repo
 scope — is never mistaken for a review request; when a PR matches both sources, review-requested
 takes precedence. The labeling/merge logic is shared-shaped across hosts
@@ -101,16 +109,18 @@ PR Pilot, while recording all unseen candidates in the persisted seen set.
 `githubBaseUrl` must be an HTTPS origin without credentials, an explicit port, path, query, or
 fragment; external links must use HTTPS. GitHub/provider tokens are not persisted by PR Pilot.
 Provider review input is adversarial: do not enable shell/write permissions or broader environment
-capabilities by default. Primary review and the single supervisor follow-up may use only read-only
-tools in the detached PR worktree; supervisor prioritization has no tools, and both supervisor calls
-have MCP disabled. A detached worktree protects the active checkout but is not a machine sandbox, so
+capabilities by default. Primary review and the bounded supervisor follow-ups may use only read-only
+tools in the detached PR worktree; supervisor prioritization has no tools, and every supervisor call
+has MCP disabled. A detached worktree protects the active checkout but is not a machine sandbox, so
 explicit capability elevation must remain visible in settings.
 
 ### Repo detection and webview hosting
 Repo detection walks upward to `.git/config` and reads the `[remote "origin"]` URL specifically (not
 the first `url=` in the file) so multi-remote/fork setups resolve to origin consistently across
-hosts, handling SCP and `ssh://` remotes correctly. Webview assets are served via loopback
-`HttpServer` for proper same-origin module loading; path normalization rejects malformed/encoded
+hosts, handling SCP and `ssh://` remotes correctly. Linked worktrees are the exception; see
+[GitHub and repository RPC contracts](github-rpc.md#github-and-repository-rpc-contracts). In
+IntelliJ, webview assets are served via loopback `HttpServer` (`WebviewResourceServer`) for proper
+same-origin module loading; path normalization rejects malformed/encoded
 query, fragment, backslash, semicolon, or traversal segments (`404`), and HTML responses send
 `X-Content-Type-Options: nosniff` plus a strict `script-src 'self'` `Content-Security-Policy`.
 

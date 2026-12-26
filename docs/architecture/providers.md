@@ -33,13 +33,14 @@ stream-json --output-format stream-json --agent pr-pilot-reviewer --settings <pa
 --disable-slash-commands`. Unlike `claude`, `agy` parses `--print` as a string option rather than a
 boolean flag (bare `--print` consumes the next flag as an inline prompt or fails at the end of
 argv), so `--print=` is required when prompts arrive over `stream-json` stdin; `agy` also defines
-no `--max-turns` or `--cwd` flag. Reasoning effort (`--effort`) is never passed and is hidden in
-both hosts when Antigravity is selected because `agy` model slugs encode their own thinking tier
+no `--max-turns` or `--cwd` flag. Reasoning effort (`--effort`) is never passed (both hosts show the
+effort setting only for Copilot) because `agy` model slugs encode their own thinking tier
 (such as `gemini-3.1-pro-high` or `claude-opus-4-6-thinking`) and `agy` exits non-zero when
 `--effort` is combined with tier-encoded or non-effort models. `AntigravityModelDiscovery`
-(`reviews/listAntigravityModels`, capability `antigravityModels`) parses `agy models` (`<slug>
-(<Display Name>)`) after stripping ANSI escapes, caches non-empty `ACCOUNT` catalogs with
-stale-while-revalidate, and falls back to built-in slugs when discovery fails.
+(`reviews/listAntigravityModels`, capability `antigravityModels`) reads the slug from each `agy
+models` output line (a slug, a tab and a display name, or a bare slug), caches non-empty `ACCOUNT`
+catalogs with stale-while-revalidate, and returns an empty list when discovery fails, so each host
+shows its own built-in slugs.
 
 Because `agy` walks upward from its working directory to `.git` and loads `.agents/hooks.json`,
 `.agents/agents`, `AGENTS.md`, and `GEMINI.md`, running directly in an untrusted PR worktree could
@@ -76,12 +77,13 @@ the process can read the PR-branch worktree but cannot act on it. The review pro
 bounded GitHub diff rather than asking the CLI to fetch it, and instructs the model to use the read
 tools only to confirm or attribute a finding.
 
-The two providers have genuinely different capability surfaces, which is easy to miss:
+Claude and Copilot have genuinely different capability surfaces, which is easy to miss
+([Antigravity](#antigravity-cli-runtime) has its own):
 
 | | Claude | Copilot |
 |---|---|---|
 | Tool gating | Hard allowlist (`Read Grep Glob`) | Hard allowlist (`view`, `grep`, `glob`) when MCP is off; `excludedTools` (shell/write/subagent/skill/ask_user) when MCP is on |
-| Approval | N/A — anything off-list is unavailable | Permission callback approves `read` (and `mcp` when elevated) up to `MAX_SESSION_TOOL_CALLS` (40), then rejects excess calls with a JSON-output nudge and aborts only if the model ignores the rejection across more than `MAX_POST_BUDGET_TOOL_TURNS` (3) subsequent turns |
+| Approval | N/A — anything off-list is unavailable | Permission callback approves `read` (and `mcp` when elevated) up to `MAX_SESSION_TOOL_CALLS` (40), then rejects excess calls with a JSON-output nudge and aborts only if the model ignores the rejection across more than `MAX_POST_BUDGET_TOOL_TURNS` (3) subsequent turns, or makes more than `MAX_SINGLE_TURN_OVERFLOW` (50) excess calls in one turn |
 
 Temporary stream output is owner-only and deleted in `finally`; raw model output is not retained in
 logs.
@@ -90,11 +92,12 @@ Copilot review/chat sessions replace Copilot CLI's generic interactive coding-ag
 (`SystemMessageMode.REPLACE`) with a concise non-interactive review system message that exposes the
 `MAX_SESSION_TOOL_CALLS` (40) budget up front and guides batched parallel tool calls, `grep` with
 line numbers/context, `view_range` reads, and skipping `.md` guidance already present in
-`<repo_guidelines>`. They also reject all SDK permission requests
-by default, disable infinite session compaction (`InfiniteSessionConfig.setEnabled(false)`), disable
+`<repo_guidelines>`. They also reject every SDK permission request except file reads (and `mcp` when
+MCP is on), disable infinite session compaction (`InfiniteSessionConfig.setEnabled(false)`), disable
 skills and file hooks, skip custom-instruction discovery (`setSkipCustomInstructions(true)`, since
-sanitized base-commit guidance is injected via `BaseCommitContext`), and clear
-plugin/skill/agent/hook directories unless `copilotInheritMcp` is enabled. On-disk config discovery
+sanitized base-commit guidance is injected via `BaseCommitContext`), always clear skill, agent, and
+hook directories, and clear plugin directories unless a tool-enabled session inherits MCP servers
+through `copilotInheritMcp`. On-disk config discovery
 (`setEnableConfigDiscovery`) is **never**
 enabled — unconditionally `false`, not derived from any setting — because the session working
 directory is the untrusted PR-branch worktree, and discovery would scan it for a repo-local
@@ -149,8 +152,9 @@ IntelliJ does not send the field yet. That is a host lag, not a platform gap: an
 could answer the same tools from PSI over the open project.
 
 ### Reasoning effort normalization
-Persisted values are `none|low|medium|high|xhigh|max`; SDK accepts `low|medium|high|xhigh`.
-Normalize before session creation: `none -> low`, `max -> xhigh`, blank/unknown -> `medium`.
+Only Copilot uses reasoning effort. Persisted values are `none|low|medium|high|xhigh|max`; SDK
+accepts `low|medium|high|xhigh`. Normalize before session creation: `none -> low`, `max -> xhigh`,
+blank/unknown -> `high` (`CopilotService.DEFAULT_REASONING_EFFORT`).
 
 ### Copilot model discovery
 Both hosts discover the account's Copilot models from the runtime's live session model catalog:
@@ -173,7 +177,7 @@ back to a short hardcoded suggestion list.
   `PluginSettingsComponent` merges the result into the (editable) model combo in Settings → Tools →
   PR Pilot, shows a **Refresh** button, and explains the result's source or failure in the hint
   below the combo.
-- **VS Code**: `copilot.ts` `listModels(sidecar, forceRefresh)` calls the sidecar's
+- **VS Code**: `copilot.ts` `discoverModels(sidecar, forceRefresh)` calls the sidecar's
   `reviews/listCopilotModels` capability (`CopilotModelDiscovery` in `review-engine`) so the
   extension never spawns `copilot` directly or ships `@github/copilot-sdk`. The native Settings entries use
   static dropdowns for the supported Claude and Copilot fallback models. The **settings webview**
@@ -189,21 +193,25 @@ back to a short hardcoded suggestion list.
 
 ### Binary resolution
 Probe known hard-coded paths for `gh`, `claude`, `copilot`, and `agy` before falling back to
-command name, because GUI-launched IDEs often have incomplete `PATH`. `review-engine`'s
-`BinaryLocator` is the single implementation of this probing logic for both IntelliJ (in-process)
-and VS Code (via the sidecar's `reviews/probeProviderSetup` capability; the former TypeScript copy
-in `claude.ts`/`copilot.ts` is retired). JVM provider subprocesses must prepend `~/.local/bin`,
-`~/.npm-global/bin`, and `~/.volta/bin` as well as Homebrew/local-bin and Antigravity install paths
-(`%LOCALAPPDATA%\agy\bin`, `~/.local/share/agy/bin`): a resolved CLI wrapper otherwise cannot find
-its runtime when Toolbox launches the IDE without shell initialization.
+command name, because GUI-launched IDEs often have incomplete `PATH`. For the provider CLIs,
+`review-engine`'s `BinaryLocator` is the single implementation of this probing logic for both
+IntelliJ (in-process) and VS Code (via the sidecar's `reviews/probeProviderSetup` capability; the
+former TypeScript copy in `claude.ts`/`copilot.ts` is retired). `gh` has its own macOS/Linux path
+list in `GitHubAuthService.ProcessTokenResolver`; on Windows it is found only through `PATH`. JVM
+provider subprocesses must prepend the usual install directories to `PATH`: `~/.local/bin`,
+`~/.npm-global/bin`, `~/.volta/bin`, and the Homebrew and `/usr/local/bin` directories on macOS and
+Linux; `.local\bin`, Volta, `%LOCALAPPDATA%\agy\bin`, and `%APPDATA%\npm` on Windows. A resolved CLI
+wrapper otherwise cannot find its runtime when Toolbox launches the IDE without shell
+initialization.
 
 ### Provider preflight
-Before the PR list is first shown, both hosts check that the configured provider's CLI
-(`claude`/`copilot`/`agy`) is resolvable and publish binary/authentication states in the setup
-bridge payload. Claude authentication uses the bounded, non-interactive `claude auth status --text`
-probe; Copilot and Antigravity expose no safe non-interactive status-only command, so their
-authentication is explicitly `unverified` and the checklist gives the manual `copilot login` or
-`agy login` action rather than claiming readiness. Missing binaries
+On every PR-list load, after the GitHub search and before showing its results, both hosts check that
+the configured provider's CLI (`claude`/`copilot`/`agy`) is resolvable and publish
+binary/authentication states in the setup bridge payload. Claude authentication uses the
+non-interactive `claude auth status --text` probe, limited to 5 seconds; Copilot and Antigravity
+expose no safe non-interactive status-only command, so their authentication is explicitly
+`unverified` and the checklist gives the manual `copilot login` or `agy` command rather than
+claiming readiness. Missing binaries
 and conclusively signed-out auth responses keep onboarding open with settings access. Timeouts,
 execution errors, and unsupported or changed auth commands degrade to `unverified` so an
 inconclusive probe cannot block onboarding. The same binary preflight remains in the review path as
@@ -214,6 +222,7 @@ in-process, VS Code via `reviews/probeProviderSetup` (`checkAuthentication: true
 
 ### Max-turns recovery for Claude
 If stream-json returns `error_max_turns` with `session_id`, auto-resume via `claude --resume
-<session_id> --max-turns 3` and nudge for final JSON. `review-engine`'s `ClaudeService` is the
+<session_id> --max-turns 3` and nudge for final JSON. In the review pipeline only the primary pass
+resumes; later stages pass `allowResume` as false. `review-engine`'s `ClaudeService` is the
 single implementation of this behavior for both hosts (IntelliJ in-process, VS Code via the
 sidecar).

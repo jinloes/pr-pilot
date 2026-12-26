@@ -18,8 +18,8 @@ They look like drift and are not; unifying them is a regression.
 
 | Key | Where | Shape | Why |
 |---|---|---|---|
-| Chunk merge | `ReviewPane.mergeChunkResults` | `file\|line\|type\|body` | Dedupes model **findings** across batches; `type` is part of a finding's identity |
-| Orphan match | `DraftReviewCodec.orphanKey` | `file\|line\|type\|body` | Identity check between two lists holding the same objects |
+| Chunk merge | `ChunkedReviewService.mergeFallback` | `file\|line\|type\|body` | Dedupes model **findings** across batches; `type` is part of a finding's identity |
+| Orphan match | `DraftReviewCodec.orphanKey` | `normalizedFile\|line\|type\|body` | Identity check between two lists holding the same objects |
 | POST dedupe | `DraftReviewCodec` `dedupeKey` | `normalizedFile\0line\0body` | Collapses comments that would post **identically**. The GitHub payload is only `path`/`line`/`side`/`body`, so including `type` would post two byte-identical comments; the path is normalized because `b/Foo.java` and `Foo.java` target the same place |
 
 ### Missing rationale drops a comment, never fabricates one
@@ -34,8 +34,9 @@ empty line set and every comment on it becomes an orphan — rendered in the rev
 not attached inline" section rather than posted inline. Anchoring these inline would require a
 `side: LEFT` field threaded through `bridge/types.ts` and both hosts' handlers, and the review
 prompt already instructs the model to comment only on changed (`+`) lines, so such a comment is a
-prompt violation to begin with. The comment still reaches the reviewer; only its placement degrades.
-Pinned by `validateComments.test.ts`.
+prompt violation to begin with. With the supervisor on (the default), `ReviewAnchorValidator` drops
+such findings before the page sees them. Any that do reach the page are still published; only their
+placement degrades. Pinned by `validateComments.test.ts`.
 
 ### CI annotations are selected by whether they exist, not by whether the check failed
 `CheckRunService` probes a check's annotations when it failed **or** when its
@@ -51,13 +52,13 @@ cannot crowd a broken build out of the bounded annotation budget.
 ### CI-duplicate suppression is conservative by design
 `CiFindingSuppressor` drops a generated comment only when a CI annotation matches **both** its
 location (±2 lines — CI often anchors at a declaration while the comment lands on the statement
-below) **and** ≥60% of the annotation's distinctive words. The two error directions are not
+below) **and** its wording: the distinct words of four or more characters that both texts share must be
+≥60% of all such words in the two texts together. The two error directions are not
 symmetric: a surviving duplicate costs one line of reading, while a wrongly-suppressed finding is
-*invisible* — the reviewer has no way to know it existed. An annotation with no distinctive words
-after short-token filtering (e.g. "Process completed with exit code 1") suppresses nothing,
-because it would otherwise match every comment on its line. This runs at both providers'
-`reviewPR` seams so
-Claude and Copilot behave identically, and it is the deterministic counterpart to the Phase 2
+*invisible* — the reviewer has no way to know it existed. When either text has fewer than four such
+words, nothing is suppressed, because short phrases are too ambiguous. This runs in every provider's
+`reviewPR` and again in `ReviewPipelineService`, so
+Claude, Copilot and Antigravity behave identically, and it is the deterministic counterpart to the
 critique directive, which only *asks* the model to drop such findings.
 
 ### Existing review comments carry thread state

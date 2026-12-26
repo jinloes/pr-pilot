@@ -21,8 +21,10 @@ IntelliJ host integration. Depends directly on `core`, `github-engine`, and `rev
   `SemanticSnapshotTestFixtures`) - Real service rejection paths,
   subscribed document/reload/disposal callbacks, queued tool dispatch/cancellation and model
   limitations. These bounded tests do not claim a live successful import or ready capture.
-- `src/main/resources/META-INF/prpilot-mcp.xml` - Optional project service and MCP provider
-  registration; absent MCP does not load the inventory integration.
+- `src/main/resources/META-INF/plugin.xml` - Plugin registration: tool window, editor tab, settings
+  page, services and the `Tools > Open PR Pilot` action.
+- `src/main/resources/META-INF/prpilot-mcp.xml` - Optional snapshot and inventory services and MCP
+  provider registration; absent MCP does not load them.
 - `services/UserFacingErrors.java` - Actionable host error copy.
 - `services/PendingReviewIndex.java` - Saved-draft index.
 - `services/DraftRecoveryStore.java` - Token-free local recovery snapshots for interrupted draft
@@ -61,6 +63,8 @@ IntelliJ host integration. Depends directly on `core`, `github-engine`, and `rev
   formatting (`PrReviewEditorTest`).
 - `ui/WebviewPanel.java` - JCEF host composition root wiring the collaborators below.
 - `ui/WebviewBridgeHandler.java` - Bridge message parsing and dispatch.
+- `ui/BridgeMessageValidator.java` - Accepted bridge message types, protocol version and payload
+  limits (mirrors `vscode-extension/src/bridgeValidation.ts`).
 - `ui/WebviewBrowserController.java` - Browser/resource-server startup, JCEF OSR surface repaint
   recovery, and debounced repaint scheduling (`WebviewBrowserControllerTest`).
 - `ui/WebviewPanelLifecycle.java` - Selection transitions, cancellation, and disposal.

@@ -32,7 +32,7 @@ querying GitHub themselves. Search-only notification paths intentionally use `UN
 notification activation must not overwrite an already known list status with that weaker state.
 
 ### Review submission uses a synchronous webview lock
-`ReviewPane` guards `handleSubmit` with `submitInFlightRef`, not only React's asynchronous
+`useReviewController` guards `handleSubmit` with `submitInFlightRef`, not only React's asynchronous
 `submitting` state. A second click can otherwise enter the save-then-submit path before React
 rerenders the first click's disabled button, producing a second GitHub draft and therefore a second
 approval. The lock spans both the initial `saveDraft` and the later `draftSaved` → `submitReview`
@@ -70,18 +70,20 @@ already read.
 The shared PR list sends an explicit `searchScope` on `refreshPRs`: `currentRepo`,
 `reviewRequested`, `assigned`, or `authored`. `PrSearchQueryService` in `github-engine` builds the
 query for both hosts, and hosts return `listStatus` (`searchScope`, `currentRepo`, `resultLimit`,
-`limited`) with `prListLoaded` so the webview can explain what was searched and when additional PRs
-are hidden. To distinguish "exactly the limit" from "more exist", the search over-fetches one row
+`limited`, `reviewStatusAvailable`) with `prListLoaded` so the webview can explain what was searched
+and when additional PRs are hidden. To distinguish "exactly the limit" from "more exist", the search
+over-fetches one row
 beyond the display limit (`resultLimit` = 50, fetch 51): `limited` is true only when more than 50
 match, and the list is sliced back to 50. `currentRepo` searches only the engine-detected
 repository; if no repo is detected it falls back to `author:@me`. Main-list discovery intentionally
 includes GitHub draft pull requests (the old `draft:false` filter was removed) so authored WIP PRs
-are discoverable; the shared PR DTO distinguishes `isDraft` (GitHub PR draft / `PR-DRAFT`) from
-`hasReviewDraft` (saved PR Pilot review draft / `REV-DRAFT`). Starred repositories are used only by
-optional notification polling, not by the main list's current-repo scope.
+are discoverable; the shared PR DTO distinguishes `isDraft` (GitHub PR draft, badge **Draft PR**)
+from `hasReviewDraft` (saved PR Pilot review draft, badge **Review draft**). Starred repositories are
+used only by optional notification polling, not by the main list's current-repo scope.
 
 ### Worktree-based PR context
-When the PR's repo matches the open project/workspace and a git root is found, both hosts create a
+When the PR's repo matches the open project/workspace, another open project or workspace folder, or
+a sibling folder named after the repository, and a git root is found, both hosts create a
 temporary git worktree checked out to the exact PR head commit and reuse it for both review and
 chat. This gives the model accurate local file context (correct branch state) for type lookups and
 cross-file references across the full PR session. Cleanup runs when the active PR changes or the
@@ -102,25 +104,29 @@ Fork PRs fetch the fork branch only to obtain the supplied exact head commit.
   worktree and never requests GitHub credentials directly.
 
 `reviews/createWorktree` reports `skipped` (no branch to check out) and `failed` (git could not
-produce one) as ordinary results rather than RPC errors, because every caller degrades to the user's
-own checkout — a worktree is an optimization, not a precondition. `reviews/findGitRoot` likewise
-answers `""` for a path that is not in a repository. Both keep the failure path free of exception
-handling that would otherwise be easy to get wrong in a way that fails the whole review.
+produce one) as ordinary results rather than RPC errors. Neither allows a fallback: `worktree.ts`
+turns any status other than `created` into an error, so the review or chat stops.
+`reviews/findGitRoot` likewise answers `""` for a path that is not in a repository.
 
 ### GitHub API resilience policy
 Both hosts apply a transient-failure policy on GitHub REST calls: 15s request/connect/socket
 timeout, retries on `429`/`5xx`, and retry of timeout-style transport errors. This keeps PR
 loading/review flows resilient to short-lived network or GitHub edge failures while preserving
-fast-fail behavior for permanent `4xx` errors.
+fast-fail behavior for permanent `4xx` errors. Requests get at most three attempts. In
+`DraftReviewMutationService` only `GET` and `PUT` are retried; `POST` and `DELETE` run once, so a
+lost response never creates a second review or submission.
 
 ### Draft review storage semantics
 Inline comment metadata is encoded in review body HTML comment for resilient draft reload. Pending
 review creation omits `event`. On 422 for inline comments, fallback creates a body-only pending
-review carrying detached comments in a visible orphan section (`DraftReviewCodec.buildOrphanSection`). When a pending draft lacks usable hidden metadata, hosts fall back to GitHub API
-review comments and set `importedFromGitHub`; the webview warns that recovered review details may be
+review carrying detached comments in a visible orphan section
+(`DraftReviewCodec.buildOrphanSection`). When a pending draft lacks usable hidden metadata, the
+engine falls back to GitHub API review comments and sets `importedFromGitHub`; the webview warns that
+recovered review details may be
 incomplete and offers a **Re-anchor from current diff** action that re-runs `validateComments` to
-snap comments back to valid positions, clears the imported flag, and (via autosave) re-encodes
-proper hidden metadata to GitHub so the draft reloads cleanly next time. GitHub replaces a pending
+snap comments back to valid positions, drops suggested changes, and clears the imported flag in the
+page. The next save writes hidden metadata to GitHub so the draft reloads cleanly; re-anchoring
+triggers that save only when it changes a comment. GitHub replaces a pending
 review's body with an explicit submit `body` and keeps it when `body` is omitted (observed for
 COMMENT on 2026-09-25). Submission therefore always sends the composed body, never an omitted or
 empty body and never the hidden metadata, so General Notes and detached comments stored in the draft
@@ -151,7 +157,9 @@ creates the replacement atomically with `comments[]`. If GitHub rejects an inlin
 fallback pending review retains all comments in encoded metadata and a visible detached-comment
 section.
 
-The webview autosaves from shared code in `ReviewPane.tsx` driven by `lib/autosave.ts`: a freshly
-generated review saves immediately, and later edits are flushed on a 30s debounce plus panel hide
-and PR switch. Dirty state is snapshot equality against the last acknowledged save; saves remain
+The webview autosaves from shared code in `useReviewAutosave.ts` driven by `lib/autosave.ts`: a
+freshly generated review saves immediately, and later edits are flushed on a 30s debounce, on panel
+hide, and by the cleanup that runs when the selected PR changes. Choosing a different PR with
+unsaved edits asks first, and **Discard and switch** suppresses that cleanup, so the edits are
+dropped. Dirty state is snapshot equality against the last acknowledged save; saves remain
 correlated by `saveId`, and submit saves first when necessary.

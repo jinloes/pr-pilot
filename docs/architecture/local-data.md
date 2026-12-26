@@ -6,6 +6,14 @@ Inventory and design constraints for files PR Pilot reads and writes under `~/.p
 Outside these files, the webview stores optional deletion feedback in localStorage under
 `pr-pilot.dismissals.<reason>` as counts across comments, not per-PR or per-rule outcomes.
 Cancelling or leaving the reason blank writes nothing. Storage failure never blocks deletion.
+localStorage belongs to one web address. IntelliJ serves each PR Pilot tab from `127.0.0.1` on a port
+chosen when the tab opens (`WebviewResourceServer`), so a tab on a new port starts with empty counts
+and default pane sizes.
+
+Draft recovery snapshots (at most 20 pull requests, comment text included, no tokens) are also kept
+outside `~/.pr-pilot`: IntelliJ in its application settings file `prPilotDraftRecovery.xml`
+(`DraftRecoveryStore`), VS Code in extension `globalState`. See
+[Draft autosave](github-drafts-worktrees.md#draft-autosave).
 
 ## Files
 
@@ -38,11 +46,11 @@ Code persists the equivalent state via extension `globalState` (see
 `reviews/recordOutcome` takes **both** the generated and the submitted comment sets from its caller
 rather than the engine remembering the generated review between calls. The obvious design — snapshot
 it in `ReviewSessionService.generate` — silently fails on IntelliJ, which calls
-`ClaudeService`/`CopilotService` in-process through `IntellijClaudeService` and never touches
-`ReviewSessionService` at all (that type is sidecar-only). Each host therefore retains the half it
-was previously discarding: IntelliJ keeps `generatedResult` because `handleSaveDraft` overwrites
-`lastResult` with the edits, and VS Code keeps `editedReviewResult` because it only ever sees the
-edits in the `saveDraft` message. Classification, fingerprinting, and the base `promptVersion` stay
+`ClaudeService`/`CopilotService`/`AntigravityService` in-process through `IntellijClaudeService` and
+never touches `ReviewSessionService` at all (only the sidecar and the review benchmark use that type).
+Each host therefore keeps the generated review per PR in a `generatedReviews` map until the draft is
+submitted or deleted, and compares it with the last saved edits: IntelliJ's `lastResult`, VS Code's
+`editedResult`. Classification, fingerprinting, and the base `promptVersion` stay
 engine-owned, so the hosts hold UI state and implement no logic. The host supplies only the
 snapshotted supervisor boolean; the engine uses it to suffix its own version and keep the two
 pipeline modes separable. A draft **loaded from GitHub** is never logged: it was not generated in
@@ -50,10 +58,11 @@ this session, so diffing against it would record every comment as `kept`.
 
 ### The outcome log stores hashes, never comment text or file paths
 `ReviewOutcomeLog` writes only `recordedAt`, `promptVersion`, `provider`, `model`,
-`commentFingerprint`, `outcome`, `type`, `severity`, `category`, and `confidence`.
+`secondReviewerModel`, `commentFingerprint`, `outcome`, `type`, `severity`, `category`, `confidence`,
+and `corroborated` (whether two reviewers reported the finding).
 The fingerprint is a SHA-256 prefix over `file + line + whitespace-normalized body`, which is enough
 to correlate the same finding across prompt versions — the log's entire purpose — without persisting
 review prose or repository structure to disk. It is the only append-mode file under `~/.pr-pilot`:
 the whole-file JSON stores use tmp+`ATOMIC_MOVE`, but rewriting a growing log on every submit does
-not scale, so this one uses `O_APPEND` with a `MAX_LOG_BYTES` cap because nothing prunes it. Every
+not scale, so this one uses `O_APPEND` with a 5 MB `MAX_LOG_BYTES` cap because nothing prunes it. Every
 failure is logged and swallowed — instrumentation must never break a review submission.

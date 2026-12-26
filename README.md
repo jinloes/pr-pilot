@@ -7,7 +7,8 @@ PR Pilot is a dual-host code review assistant for GitHub pull requests:
 
 It helps you discover PRs, generate AI-assisted reviews (Claude, Copilot, or Antigravity), edit comments, and submit review drafts.
 
-See [PRODUCT.md](PRODUCT.md) for supported workflows, host differences, limitations and roadmap.
+See [PRODUCT.md](PRODUCT.md) for supported workflows, host differences, limitations and roadmap, and
+the [feature specs](docs/features/README.md) for how each feature works.
 
 > **Beta availability:** PR Pilot is prerelease software distributed through
 > [GitHub Releases](https://github.com/jinloes/pr-pilot/releases), not an IDE marketplace. Install
@@ -53,7 +54,7 @@ agy --version       # if using Antigravity
 ```
 
 If `gh auth status` fails, run `gh auth login`. For provider sign-in, run `claude auth login`,
-`copilot login`, or `agy login`. PR Pilot's first-run checklist verifies the selected binary before loading the PR
+`copilot login`, or `agy`. PR Pilot's first-run checklist verifies the selected binary before loading the PR
 list. When a provider has no safe non-interactive authentication status command, the checklist
 labels authentication as **unverified** instead of claiming it is ready. Claude probe timeouts,
 execution failures, and unsupported commands also remain non-blocking and unverified; only a
@@ -144,8 +145,11 @@ submitting.
   review. Its data handling follows that provider and account's configuration.
 - PR Pilot creates temporary local git worktrees for PR branch context and removes them when the
   review workspace is released.
-- Pending review comments are stored as GitHub pending reviews. PR Pilot also keeps small local
-  indexes and a text-free review outcome log under `~/.pr-pilot`.
+- Pending review comments are stored as GitHub pending reviews. Until GitHub confirms a save, each
+  host keeps a copy of the draft text in its own settings storage, for up to 20 pull requests.
+- PR Pilot also keeps small local indexes and a text-free review outcome log. IntelliJ keeps its
+  indexes under `~/.pr-pilot`, VS Code keeps them in its own storage, and both write the log to
+  `~/.pr-pilot`.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md#local-data-files) for the exact local files and retained
 fields.
@@ -159,8 +163,9 @@ Run `gh auth status`. If needed, run `gh auth login`, select the correct account
 
 ### The provider CLI is unavailable
 
-Run `claude --version` or `copilot --version` in a new terminal. Install or authenticate the
-selected CLI if the command fails, then restart the IDE so it inherits the updated `PATH`.
+Run `claude --version`, `copilot --version` or `agy --version` in a new terminal. Install or
+authenticate the selected CLI if the command fails, then restart the IDE so it inherits the updated
+`PATH`.
 
 ### VS Code reports a Java or sidecar error
 
@@ -198,7 +203,7 @@ code, or sensitive pull-request content.
 ## Repository layout
 
 - `core/` - Plain Java 21 shared models and diff-coverage trailer used by both hosts
-- `github-engine/` - Plain Java 21 GitHub/repository/review engine shared by both hosts
+- `github-engine/` - Plain Java 21 GitHub engine for both hosts: discovery, context, diffs and drafts
 - `review-engine/` - Plain Java 21 provider invocation, prompt construction, pipeline, and worktrees
 - `intellij-plugin/` - IntelliJ host integration
 - `review-benchmark/` - Developer CLIs that measure review recall against a reference reviewer's comments and on
@@ -206,7 +211,7 @@ code, or sensitive pull-request content.
 - `sidecar/` - Thin stdio JSON-RPC process adapter used by the VS Code extension
 - `vscode-extension/` - VS Code host integration
 - `webview/` - Shared React webview UI
-- `diagrams/` - Mermaid architecture and PR review-generation diagrams
+- `diagrams/` - Mermaid architecture, PR discovery, and review-generation diagrams
 - `.github/workflows/` - CI, release, CodeQL, dependency review, workflow lint, and nightly mutation
   workflows (constraints in `docs/architecture/ci.md`)
 - `AGENTS.md` - Agent workflow, test requirements, and parity rules
@@ -224,6 +229,7 @@ code, or sensitive pull-request content.
 - Optional for runtime review providers:
   - Claude CLI (`claude`)
   - GitHub Copilot CLI (`copilot`)
+  - Antigravity CLI (`agy`)
 
 The IntelliJ plugin calls `github-engine` directly in the IDE JVM. The VS Code extension bundles
 the sidecar JAR and launches it with `java`; it checks protocol compatibility and required
@@ -262,12 +268,13 @@ An absolute `ideaLocalPath` override takes precedence, for example:
 ```
 
 An invalid, missing, malformed, or older explicit override fails without falling back;
-correct it or omit it. On macOS, without an override the selector inspects only direct
-`IntelliJ*.app` children of `~/Applications` and `/Applications`, including unversioned
+correct it or omit it. Without an override, the selector inspects only direct
+`IntelliJ*.app` children of `~/Applications` and `/Applications` on macOS, and direct `IntelliJ*`
+folders of `%LOCALAPPDATA%\Programs` and `%ProgramFiles%\JetBrains` on Windows, including unversioned
 and EAP applications. It compares complete numeric builds from `product-info.json`,
 not names or modification times; equal builds are ordered by canonical path and
 aliases are deduplicated. Invalid discovered candidates are reported and skipped.
-Other operating systems require an explicit override.
+Linux requires an explicit override.
 
 No eligible local installation is needed for ordinary compilation/check. Local
 selection fails only when requested and never downloads a substitute IDE.
@@ -304,8 +311,8 @@ Run with `--args="--help"` for the matching window, judge, and output options. A
 review large diffs file by file with the hosts' larger 1 MB chunked-review diff, or
 `--no-call-sites` to measure recall without base-commit call-site context. The report also gives
 recall on complete diffs only, since a finding in a file the size limit dropped cannot be matched.
-Pull requests over GitHub's 300-file diff limit cannot be opened in the hosts at all, so treat
-their benchmark score as an upper bound. Model output varies between runs, so pass `--repeat N` to
+For pull requests over GitHub's diff size limits, the hosts, like the benchmark, render the diff from
+the local repository. Model output varies between runs, so pass `--repeat N` to
 run the whole set N times; a `-summary.md` report gives recall per run with the mean, minimum, and
 maximum, plus matched findings per pull request in each run. A "Pipeline stages" section records
 each status line that carries a finding count, such as the draft count before validation and how
@@ -324,7 +331,7 @@ more from each PR's base commit, for example a repository that keeps review rule
 ```
 
 Pass `--rules-dir DIR` to apply a local rules folder the same way the **Rules folder** setting does
-(rules selected by trigger, one agent per rule), `--no-builtin-rules` to skip the built-in rules,
+(rules selected by trigger, up to three per agent), `--no-builtin-rules` to skip the built-in rules,
 and `--supervisor` to include coverage follow-ups.
 
 ### Score reviews on ReviewBench
@@ -434,7 +441,8 @@ Coverage and mutation reports are opt-in locally:
 Continuous integration runs via `.github/workflows/ci.yml` on pushes to `main`, pull requests, and
 manual dispatch. Its job names are the checks a pull request must pass:
 
-- **Gradle check** - Spotless and every module's `check`, with JaCoCo coverage
+- **Gradle check** - Spotless, every module's `check` with JaCoCo coverage, and offline prompt
+  comparisons
 - **IntelliJ plugin** - Plugin build and IntelliJ Plugin Verifier against the pinned platform
 - **Webview** - Lint, typecheck, unit and component tests with coverage, accessibility tests, and
   build
@@ -449,7 +457,7 @@ manual dispatch. Its job names are the checks a pull request must pass:
 - **Lint workflows** and **zizmor** (`workflow-lint.yml`) - actionlint, shellcheck, the Playwright
   image pin check, and a workflow security audit
 - **Dependency review** (`dependency-review.yml`) - Fails when a pull request's npm lockfile changes
-  add a dependency with a known vulnerability of moderate severity or higher
+  add a runtime dependency with a known vulnerability of moderate severity or higher
 
 Report-only signals: changed-line coverage on pull requests (job summary and annotations), a
 non-blocking full Windows test run, CodeQL code scanning (`codeql.yml`), and nightly PIT and Stryker
@@ -499,7 +507,7 @@ git push origin v1.4.0
 
 ## Cross-host parity rule
 
-User-facing behavior must stay aligned between IntelliJ and VS Code. If you update host-specific logic in one, update the corresponding implementation in the other (see mapping table in `AGENTS.md`).
+User-facing behavior must stay aligned between IntelliJ and VS Code. If you update host-specific logic in one, update the corresponding implementation in the other (see `MIRRORS` in `scripts/host-mirrors.mjs`).
 
 ## Notes
 
@@ -510,8 +518,8 @@ User-facing behavior must stay aligned between IntelliJ and VS Code. If you upda
 
 ### IntelliJ-assisted review (experimental)
 
-IntelliJ-assisted review is an optional, experimental mode that is off by default and requires a
-separate IntelliJ IDEA 262+ installation, a hand-written `~/.pr-pilot/semantic-review.json`, and a
-manual worktree import per review. Ordinary reviews do not need it. Enabling it, the native
-readiness protocol, and source-inventory verification are documented in
-[docs/intellij-assisted-review.md](docs/intellij-assisted-review.md).
+IntelliJ-assisted review is an optional, experimental mode that is off by default. It runs only on
+macOS and Linux and requires a separate IntelliJ IDEA 262+ installation, a hand-written
+`~/.pr-pilot/semantic-review.json`, and a manual worktree import per review. Ordinary reviews do not
+need it. Enabling it, the native readiness protocol, and source-inventory verification are documented
+in [docs/intellij-assisted-review.md](docs/intellij-assisted-review.md).

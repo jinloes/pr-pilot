@@ -5,11 +5,14 @@ active constraint future code must respect.
 
 ### GitHub and repository RPC contracts
 The engine's repository detector reads local git metadata directly (no git process spawned) to
-resolve the owner/repo for a directory. `GitDirectoryResolver` understands linked-worktree `.git`
-files (a regular file containing `gitdir: <path>`, relative or absolute) in addition to a standard
-`.git` directory. `RemoteUrlParser` requires exactly two non-blank path segments (owner and repo),
-including for SCP-style URLs. Every non-`found` outcome (`not_git`, `config_missing`,
-`origin_missing`, `origin_url_malformed`, `gitdir_malformed`, `gitdir_unreadable`, etc.) is a typed,
+resolve the owner/repo for a directory. `GitDirectoryResolver` accepts a standard `.git` directory
+or a `.git` file containing `gitdir: <path>` (relative or absolute), and `GitConfigOriginReader`
+reads `config` from that directory only. It does not follow `commondir`, and `git worktree add`
+keeps `config` in the main repository's Git directory, so a checkout created that way returns
+`config_missing`. `RemoteUrlParser` requires exactly two non-blank path segments (owner and repo),
+including for SCP-style URLs, and does not return the remote's host. Every non-`found` outcome
+(`not_git`, `config_missing`, `origin_missing`, `origin_url_malformed`, `gitdir_malformed`,
+`gitdir_unreadable`, etc.) is a typed,
 non-fatal `DetectStatus`; over JSON-RPC these are normal results, never protocol errors. `-32602` is
 reserved for malformed RPC params (missing/non-string `path`).
 
@@ -61,10 +64,11 @@ review](review-comments-context.md#incremental-review-since-the-last-submitted-r
 
 The sidecar's `prs/getDraftReview` capability owns its `gh auth token` lookup and the GitHub
 pending-review lookup (`GET .../pulls/{number}/reviews` filtered to `state == PENDING`, plus that
-review's inline comments). `DraftReviewCodec` decodes the PR Pilot
-`claude-verdict`/`claude-summary`/`claude-comments` HTML-comment tags embedded in the review body,
-falling back to raw GitHub inline comments (with an `importedFromGitHub` flag) when those tags are
-absent or malformed. `none` (no pending review exists) is a normal domain result, not a failure;
+review's inline comments). `DraftReviewCodec` decodes the Base64 `pr-pilot-review:v1` HTML comment
+that starts a PR Pilot review body, or the older
+`claude-verdict`/`claude-summary`/`claude-comments` tags, falling back to raw GitHub inline comments
+(with an `importedFromGitHub` flag) when that metadata is absent or malformed. `none` (no pending
+review exists) is a normal domain result, not a failure;
 other token-free domain statuses (`invalid_request`, `invalid_base_url`, `not_installed`,
 `not_authenticated`, `rate_limited`, `network_error`, `api_failed`) are returned the same way
 `prs/getDetail` does. No token is ever logged, serialized, or included in an error message.
@@ -95,8 +99,9 @@ host, not a GitHub API concern.
 `PrSupplementalService` supplies the remaining token-safe read paths needed to remove host-local
 GitHub HTTP: bounded arbitrary PR searches (`prs/search`, query at most 8 KiB and limit at most
 100), up to 200 starred repositories (`repos/listStarred`), and formatted submitted-review context
-(`prs/getExistingReviews`). Individual inline-comment lookup failures do not discard otherwise
-usable submitted-review context. A thread-state (GraphQL) failure likewise keeps the summary, drops
+(`prs/getExistingReviews`). A failed inline-comment lookup does not discard otherwise
+usable submitted-review context; it adds an `(Inline review comments were unavailable.)` marker. A
+thread-state (GraphQL) failure likewise keeps the summary, drops
 only the `[resolved]` tags, and adds a `(Thread resolution state was unavailable.)` marker.
 
 `PrCommitsService` also extracts a de-duplicated list of same-repository closing issue numbers from
@@ -116,13 +121,14 @@ diffs, review context, and draft mutations belong only in `github-engine`.
 
 For VS Code, `extension.ts` owns one process-wide `SidecarClient` created and initialized in
 `activate()` and disposed during extension teardown. Initialization verifies protocol version 1 and
-every required GitHub capability before requests proceed. The sidecar is mandatory for GitHub
-operations: missing Java 21+, a missing/corrupt jar, process failure, timeout, incompatible
-capabilities, or malformed protocol output is surfaced as a setup/runtime error and must never
-activate a TypeScript GitHub fallback. RPC requests have a 60-second bound for GitHub network
-operations. A user-facing **Retry** action restarts the stopped sidecar, clears only transport
-state, and re-runs initialization/capability validation; it never falls back to host-local GitHub
-behavior. `none` remains a valid `prs/getDraftReview` domain result; other token-free domain
+every GitHub and review capability in `REQUIRED_CAPABILITIES` before requests proceed. The sidecar is
+mandatory for GitHub operations: missing Java 21+, a missing/corrupt jar, process failure, timeout,
+incompatible capabilities, or malformed protocol output is surfaced as a setup/runtime error and must
+never activate a TypeScript GitHub fallback. RPC requests have a 60-second bound for GitHub network
+operations. After a process or transport failure the client restarts the sidecar itself, at most
+three times in a row. A user-facing **Retry** action restarts the stopped sidecar, clears only
+transport state, and re-runs initialization/capability validation; it never falls back to host-local
+GitHub behavior. `none` remains a valid `prs/getDraftReview` domain result; other token-free domain
 statuses flow into the existing setup/error UI.
 
 `resolveSidecarJarPath` mirrors `resolveWebviewDistPath`'s dev/packaged fallback: it prefers a jar

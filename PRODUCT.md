@@ -37,7 +37,8 @@ reviewer repeat the same instructions.
 Review prompts cover rollback replay, end-to-end waits, writes after timeout, bounded result selection and reuse of existing service boundaries. These are model checks, not deterministic guarantees.
 
 This describes the source tree, not necessarily the latest downloadable build. See the
-[installation guide](README.md#install-a-beta) for distribution and prerequisites.
+[installation guide](README.md#install-a-beta) for distribution and prerequisites, and the
+[feature specs](docs/features/README.md) for how each feature works and what it costs.
 
 **Shipped** means available in a stable release. **Beta** means implemented for prerelease
 use. **Experimental** means opt-in or limited support. **Planned** means selected for
@@ -47,13 +48,14 @@ future work. **Under consideration** means a hypothesis, not a commitment.
 | --- | --- | --- | --- |
 | PR discovery and notifications | Beta | Both | Setup checks include the selected provider before loading the list. |
 | AI review, repository guidance and custom rules | Beta | Both | Requires a configured provider. Diff budgets and rule limits can exclude work. |
+| Optional second reviewer | Beta | Both | Runs a second model from the same provider. The review waits at most three minutes for it after the main pass. |
 | Behavioral review rules | Beta | Both | Triggered checks cover superseded results, partial batches, field presence, cancellation and existing consumers. They depend on available contract and caller evidence. |
 | Activity and incomplete-check warnings | Beta | Both | Warnings reflect reported failures and skips, not proof that every line was inspected. |
 | PR chat and Verify | Beta | Both | Verify uses a fresh session with the configured provider, not a different model by default. It asks the model to keep drafts when evidence is inconclusive. |
 | Draft editing, recovery and submission | Beta | Both | GitHub holds pending reviews. Recheck anchors after new commits. |
 | Optional dismissal reasons | Beta | Both | Manual deletion records local counts by reason, not per-rule outcomes. |
 | Incremental review | Beta | Both | Compares changes, not whether prior discussion threads are resolved. |
-| IntelliJ-assisted deep review | Experimental | IntelliJ | Requires the IntelliJ-specific workflow. |
+| IntelliJ-assisted deep review | Experimental | Both | Off by default. Needs IntelliJ IDEA 262 or newer on macOS or Linux, a hand-written setup file, and a project import for each review. |
 | Experimental code intelligence for Copilot | Experimental | VS Code | Requires opt-in and the Copilot provider. |
 
 ## Roadmap

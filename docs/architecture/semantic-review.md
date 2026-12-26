@@ -36,10 +36,10 @@ JAR embeds the minimal worker and a schema-2 digest manifest under `semantic-wor
 temporary storage. It never searches sibling build directories. The semantic-review collector
 consumes discovery/coverage rather than guessed manifests or module names. The separate schema-2
 native snapshot tool adds import/index/document/PSI/classpath readiness; collection/delivery
-revalidation remains an additional engine gate. Both hosts call the shared lifecycle, and both
-provider adapters receive bounded evidence plus separate pinned skill instructions. All IDE
-open/trust/import/index and installation actions are manual; native calls never save documents,
-refresh or drive import.
+revalidation remains an additional engine gate. Both hosts call the shared lifecycle, and every
+provider adapter (Claude, Copilot and Antigravity) receives bounded evidence plus separate pinned
+skill instructions. All IDE open/trust/import/index and installation actions are manual; native calls
+never save documents, refresh or drive import.
 
 ### Successful import authority is memory-only and pre-armed
 
@@ -67,7 +67,8 @@ for external physical coverage.
 
 `SemanticRuntime` accepts only owner-controlled `~/.pr-pilot/semantic-review.json` schema 1.
 Executables, configuration, HOME and PATH directories must be trusted, non-symlink, outside the
-worktree and not group/other-writable. Node >=20 and exactly ijctl 0.3.0 are probed with cleared
+worktree and not group/other-writable. These checks read POSIX permissions, so setup always fails on
+Windows. Node >=20 and exactly ijctl 0.3.0 are probed with cleared
 environments. Worker selection is bundled, not configurable. Worker protocol v2 adds settings
 fingerprints and source physical identity; mismatched resources/versions fail closed.
 
@@ -93,7 +94,7 @@ copies retain deep context. Invalid authority makes the entire deep result fail;
 earlier candidate as successful output. Ordinary review fallback remains a separate user action.
 
 `IjctlClient` allows only fixed read-only calls with closed schemas, explicit project/server,
-bounded output and query counts; neither provider may invent shell/MCP access through the bundle.
+bounded output and query counts; no provider may invent shell/MCP access through the bundle.
 CLI `--project` target metadata does not route native tool calls. After validating the closed caller
 arguments and the native schema's explicit string binding, the engine injects its trusted canonical
 `projectPath` into a fresh payload for all six queries, including argument-free module/dependency
@@ -107,8 +108,9 @@ skill installs dependencies, opens/trusts a project, runs builds or mutates file
 Retained records survive restart; OS leases prevent another process from cleaning active work.
 Explicit cleanup requires confirmation that the exact project is closed in every IDE, rechecks
 identity and lease state, and uses non-force Git worktree removal. Dirty/locked/uncertain trees
-remain retained with an actionable failure. Ordinary worktree cleanup cannot remove retained trees.
-Cancellation/disposal release execution ownership, not durable retention.
+remain retained: an active lease or changed identity returns an error, while a Git refusal, such as
+untracked files, returns `removed: false`, which neither host shows. Ordinary worktree cleanup cannot
+remove retained trees. Cancellation/disposal release execution ownership, not durable retention.
 
 Automated callback, fake-provider and archive-resource tests are separate evidence from installed
 ZIP/Boot/VSIX execution. Live clean/defect provider matrices, native import lifecycle controls and

@@ -4,14 +4,16 @@ Key design decisions moved from [ARCHITECTURE.md](../../ARCHITECTURE.md). Each s
 active constraint future code must respect.
 
 ### Webview draft mutation watchdog
-`ReviewPane`'s `saveDraft`/`submitReview`/`deleteDraft` round trip (webview → host → GitHub → host →
-webview) has no host-side timeout of its own — a dropped bridge message, a wedged host-side mutation
+The review pane's `saveDraft`/`submitReview`/`deleteDraft` round trip (webview → host → GitHub → host →
+webview) has no end-to-end timeout in either host (VS Code only bounds each sidecar request, at 60
+seconds) — a dropped bridge message, a wedged host-side mutation
 queue, or a crashed sidecar process leaves the corresponding `saving`/`submitting`/`deleting`
 spinner state stuck forever with no recovery path, since the webview only clears those flags in
-response to a message it may never receive. `ReviewPane` arms a client-side watchdog
-(`MUTATION_WATCHDOG_MS`, 45s) whenever it dispatches one of these three requests and clears it when
-the matching success/error response arrives; if the watchdog fires first, it synthesizes a
-`saveError`/`submitError`/generic `error` state so the user can retry instead of the UI hanging
+response to a message it may never receive. `useReviewController` and its hooks arm a client-side
+watchdog (`MUTATION_WATCHDOG_MS`, 45s) whenever they dispatch one of these three requests or save
+repository instructions, and clear it when the matching success/error response arrives; if the
+watchdog fires first, it synthesizes a
+`saveError`/`submitError`/`deleteError` state so the user can retry instead of the UI hanging
 indefinitely. Do not raise this window to match `REVIEW_REQUEST_TIMEOUT_MS`/`reviewExecutor` —
 GitHub draft mutations are simple bounded REST calls with 15-second requests, unlike AI review
 generation which can legitimately run for minutes.
@@ -59,7 +61,7 @@ omits files. The VS Code host sources title/body from `getPRDetail` on select an
 the `selectPR` message.
 
 ### DTO mapping in IntelliJ webview bridge
-`WebviewPanel` model-to-DTO conversion uses MapStruct (`ReviewMapper`) instead of hand-rolled
+IntelliJ model-to-DTO conversion uses MapStruct (`ReviewMapper`) instead of hand-rolled
 mappers so field drift fails at compile time.
 
 ### Webview bridge PR correlation
@@ -75,7 +77,7 @@ the normal `selectPR` request back to the host.
 Draft mutations are serialized per host view and bind the pending review ID to its full `prKey`.
 Selection revisions prevent late loads/saves/generation results from installing state after a PR
 switch; submit/delete reject IDs not owned by the active PR. Regeneration preserves the existing
-GitHub draft until a replacement is explicitly saved.
+GitHub draft until the new review is saved, which autosave does as soon as generation finishes.
 
 ### Opening diff files and findings in the IDE editor
 `openFile` requires active PR identity, a matching checkout and a confined repository-relative

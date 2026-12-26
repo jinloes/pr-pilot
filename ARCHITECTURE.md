@@ -5,8 +5,8 @@ Antigravity.
 
 ## Scope
 
-- Architecture and active design constraints only; see `CODEMAP.md` for file paths and `AGENTS.md`
-  for workflow rules.
+- Architecture and active design constraints only; see `CODEMAP.md` for file paths, `AGENTS.md` for
+  workflow rules, and the [feature specs](docs/features/README.md) for how each feature works.
 - Keep volatile versions in build manifests unless a version is itself a constraint.
 
 ## System shape

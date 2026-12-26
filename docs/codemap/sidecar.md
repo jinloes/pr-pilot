@@ -7,10 +7,11 @@ makes them unambiguous; other paths are relative to the module directory.
 Thin Java 21, non-web Spring Boot stdio JSON-RPC adapter used only by VS Code.
 
 - `sidecar/PrPilotSidecarApplication.java` - Process entry point and stdio lifecycle.
-- `sidecar/SidecarConfiguration.java` - Engine composition and the Jackson 2 JSON-RPC `ObjectMapper`.
+- `sidecar/SidecarConfiguration.java` - Engine composition, the Jackson 2 JSON-RPC `ObjectMapper`, and
+  the single-thread `reviewExecutor`.
 - `sidecar/StdioFrameCodec.java` - Bounded Content-Length UTF-8 framing.
-- `sidecar/StdioJsonRpcServer.java` - Read loop, handler registry, dispatch, errors, the review
-  executor, and the write lock that serializes frames from background threads.
+- `sidecar/StdioJsonRpcServer.java` - Read loop, handler registry, dispatch, errors, the bounded
+  request pool, and the write lock that serializes frames from background threads.
 - `sidecar/StdioJsonRpcServerGitHubHandlers.java` and `StdioJsonRpcServerReviewHandlers.java` -
   Per-engine handler registration and parameter mapping.
 - `sidecar/StdioJsonRpcServerAsyncReviewHandlers.java` - Backgrounded review methods: generate,

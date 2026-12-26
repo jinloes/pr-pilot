@@ -12,10 +12,12 @@ rather than a `switch`, so the registered set is introspectable).
 
 Engine result statuses are also part of the host contract. In particular, `PrDetailResult` and
 `PrDiffResult` return `not_found_or_inaccessible` for GitHub HTTP 404 because GitHub deliberately
-does not distinguish a missing resource from one hidden by authorization, while `GitHubFailure`
+does not distinguish a missing resource from one hidden by authorization, while `GitHubResponse`
 recognizes `X-GitHub-SSO: required` / SAML enforcement bodies (keeping only a sanitized `required`
-marker) so hosts surface SSO token-authorization guidance instead of generic login copy. IntelliJ
-preserves non-`ok` statuses in `GitHubOperationException`, and VS Code preserves them in
+marker) and `GitHubFailure.SSO_REQUIRED` carries it so hosts surface SSO token-authorization guidance
+instead of generic login copy. Only PR detail, commits, and check status report it; the PR list,
+search, diff, draft, and auth-check calls return plain `not_authenticated` for the same response.
+IntelliJ preserves non-`ok` statuses in `GitHubOperationException`, and VS Code preserves them in
 `GitHubOperationError`; user-facing adapters select shared templates from those typed statuses. The
 404 template must retain both possible causes and make account switching conditional—never claim
 that access is the definite cause.
@@ -50,7 +52,7 @@ capability is *reachable*: Phase 1's four context capabilities were exposed, cov
 never called by VS Code for months, so every VS Code review silently shipped with empty
 `<ci_status>`, `<commits>`, `<linked_issue>`, and `<repo_profile>` sections. What remains genuinely
 hand-mirrored is the notification shapes (which no interface declares) and the duplicated TypeScript
-logic (worktrees, binary probing, notification polling, prompt constants); `MIRRORS` in
+logic (worktree lifecycle, notification polling, the pending-draft index, settings); `MIRRORS` in
 `scripts/host-mirrors.mjs` lists each pair, and `scripts/verify.mjs` reminds you of the other side
 when a change touches one. Guidance-doc reading used to be on that list and was retired by
 moving it behind the `reviews/readGuidelines` capability — the two copies had already diverged on
@@ -60,10 +62,13 @@ Copilot model discovery and provider CLI/authentication probing were likewise mo
 `@github/copilot-sdk`, duplicates `BinaryLocator`, or spawns `copilot`/`claude` locally.
 
 ### Sidecar streaming: async requests plus server-push notifications
-The base JSON-RPC loop in `StdioJsonRpcServer.run()` is still one blocking read → dispatch →
-optional single write per iteration, but the methods in `StdioJsonRpcServerAsyncReviewHandlers`
-deviate: `generateReview`/`chatReview` (and the deep-review prepare/list/cleanup handlers) hand
-the actual review-engine call to `StdioJsonRpcServerOperationScheduler`, which runs it on the
+The read loop in `StdioJsonRpcServer.run()` handles `initialize`, `reviews/generate`,
+`reviews/chat`, and `reviews/cancel` itself, which keeps a cancel in order behind the request it
+cancels. Every other method runs on a request pool of 2–8 threads with 64 queued requests; beyond
+that the server answers `-32000` "Server busy". The methods in
+`StdioJsonRpcServerAsyncReviewHandlers` go one step further: `generateReview`/`chatReview` (and the
+deep-review prepare/list/cleanup handlers) hand the actual review-engine call to
+`StdioJsonRpcServerOperationScheduler`, which runs it on the
 server's dedicated `reviewExecutor` (a single-thread pool), and return `null` immediately, so the
 read loop stays free to accept a `reviews/cancel` request (or any other RPC) while a review is in
 flight. The eventual result is written asynchronously from the background thread once the work

@@ -9,6 +9,10 @@ VS Code host integration. All GitHub and review generation routes through the Ja
   lifecycle.
 - `src/prHandlers.ts` and `reviewHandlers.ts` - Bridge handlers for PR
   selection/refresh/instructions/deep review, and for review generation/drafts/submission/chat.
+- `src/deepReview.ts` - `DeepReviewFlow`: the paused IntelliJ-assisted preparation and one-time
+  Continue correlation. Tests: `deepReview.test.ts`.
+- `src/bridgeValidation.ts` - Accepted webview message types, protocol version and payload limits
+  (mirrors `BridgeMessageValidator.java`). Tests: `bridgeValidation.test.ts`.
 - `src/prDiffFallback.ts` - Resolves the selected worktree and requests the shared local PR diff
   when the remote diff exceeds GitHub's limit.
   `extensionTypes.ts` holds shared state types.
@@ -42,7 +46,7 @@ VS Code host integration. All GitHub and review generation routes through the Ja
   `codeIntelligence.test.ts`, `codeIntelligenceServer.test.ts`.
 - `src/providerSetup.ts` - Maps `reviews/probeProviderSetup` results into `ProviderReadiness` and
   constructs `gh auth login` commands (`--hostname` for GitHub Enterprise) for onboarding. Tests:
-  `providerPreflight.test.ts`.
+  `providerSetup.test.ts`, `providerPreflight.test.ts`.
 - `src/settings.ts` and `settingsView.ts` - Settings controller, and the settings state, model
   options, and pure normalization/validation helpers. `settingsViewHtml.ts` renders the webview
   document from `settingsViewStyles.ts` and the inline script that `settingsViewScript.ts`
@@ -61,11 +65,18 @@ VS Code host integration. All GitHub and review generation routes through the Ja
 - `src/log.ts` - Redacting log sink behind the "PR Pilot" output channel; sidecar stderr and raw
   error causes. Tests: `log.test.ts`.
 - `src/workspace.ts` - Workspace and development-target resolution.
-- `src/webviewAssets.ts` - Packaged assets with development fallback.
+- `src/webviewAssets.ts` - Packaged assets with development fallback. `webviewHtml.ts` rewrites asset
+  URLs and adds the nonce and content security policy to the page.
+- `src/authError.ts` - Classifies startup and refresh failures for the setup screen.
+- `src/draftState.ts` - `hasStaleCommits`: whether a saved draft predates the current head.
 - `shared/user-facing-errors.yaml` - Shared host error templates.
+- `scripts/package-vsix.mjs` - Builds the webview, sidecar and extension, stages both and runs the
+  pinned `vsce` (`package:vsix`).
 - `scripts/stage-webview.mjs` - Packages the built shared webview.
 - `scripts/stage-sidecar.mjs` - Packages the sidecar JAR.
 - `scripts/smoke-sidecar.mjs` - Verifies initialize protocol and capabilities.
+- `scripts/run-unit-tests.mjs` - Compiles and runs `test/*.test.ts` plus every root
+  `scripts/*.test.mjs` (`test:unit`).
 - `scripts/run-coverage.mjs` - Runs the unit tests under c8 and writes `coverage/lcov.info` with
   repository-relative paths for diff-cover (`test:coverage`).
 - `.vscode-test.mjs`, `integration-test/smoke.test.js` - Extension-host smoke test

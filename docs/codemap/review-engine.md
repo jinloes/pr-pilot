@@ -16,8 +16,8 @@ guidance.
   turn budget), tool-use status, and process lifecycle. Tests: `ClaudeServiceTest`,
   `HybridHarnessContractTest`.
 - `review/ClaudeStreamParser.java` - Stateless parser for the CLI's `stream-json` output: final
-  review text, the error subtype and session ID that drive `--resume`, and streamed status/chunk
-  callbacks. Tests: `ClaudeStreamParserTest`.
+  review text, the error subtype and session ID that drive `--resume`, and status/chunk callbacks
+  replayed from the output file once the process exits. Tests: `ClaudeStreamParserTest`.
 - `review/AntigravityService.java` - Antigravity CLI (`agy`) headless `stream-json` execution,
   live NDJSON stdout streaming, scoped isolated-workspace reuse (`openWorkspaceScope`), bounded
   subprocess concurrency, and cancellation. Tests: `AntigravityServiceTest` and
@@ -68,6 +68,8 @@ guidance.
 - `review/CopilotSdkRuntime.java` - Seam over the official Copilot Java SDK: client and session
   requests, the runtime interfaces tests fake, per-session MCP servers, and the deny-by-default
   permission handler. Tests: `CopilotSdkRuntimeTest`.
+- `review/CopilotMcpConfig.java` - Loads MCP servers only from the user's trusted Copilot config
+  directory, never from the reviewed checkout. Tests: `CopilotMcpConfigTest`.
 - `review/HostCodeIntelligence.java` - Validated loopback endpoint of a host's code-intelligence
   MCP server and its Copilot MCP config. Tests: `HostCodeIntelligenceTest`; request plumbing in
   `engine/ReviewSessionServiceHostCodeIntelligenceTest`.
@@ -140,8 +142,9 @@ guidance.
 - `review/WeakenedTests.java` - Mechanically extracts newly skipped tests and removed assertions
   without replacement assertions on test files into `<weakened_tests>` for primary and critique
   prompts. Tests: `WeakenedTestsTest`.
-- `review/InspectionManifest.java`, `ReviewPassParser.java`, `InspectionLedger.java`, and
-  `EvidenceRef.java` - Stable changed targets plus validated inspection/evidence accounting.
+- `review/InspectionManifest.java`, `ReviewPassParser.java`, `ReviewPassResult.java`,
+  `InspectionLedger.java`, and `EvidenceRef.java` - Stable changed targets plus validated
+  inspection/evidence accounting, carried with each pass's review.
 - `review/ReviewCoverageAnalyzer.java`, `CoverageGap.java`, `ReviewSupervisorPrompts.java`, and
   `FollowUpDirective.java` - High-risk hunk and uncovered-file gap detection, hunk follow-up
   selection, and batched whole-file re-review directives.
@@ -157,6 +160,12 @@ guidance.
 - `review/ReviewSuggestionGuard.java` - Final pipeline step that clears unsafe `suggestedChange`
   values against the anchored new-side line (`InspectionManifest.newSideLineText`). Tests:
   `ReviewSuggestionGuardTest`, `ReviewPipelineServiceTest`.
+- `review/CiFindingSuppressor.java` - Drops comments that repeat a CI annotation within two lines and
+  60% word overlap. Tests: `CiFindingSuppressorTest`.
+- `review/ReviewOutcomeLog.java` - Appends kept, edited, deleted and added comment outcomes to the
+  local `review-outcomes.jsonl`, without comment text or paths. Tests: `ReviewOutcomeLogTest`.
+- `review/ReviewedBlobReader.java` - Reads one file's committed text at the reviewed commit for
+  opening a finding in the editor. Tests: `ReviewedBlobReaderTest`.
 - `review/CancellationToken.java` - Shared cancellation state.
 - `review/BoundedProcessRunner.java` - Bounded subprocess lifecycle and output draining;
   opt-in owned-tree termination/waiting and separate stderr rejection for inventory launches.
@@ -175,6 +184,10 @@ guidance.
   version enforcement, classloader-resource digest verification and owned worker extraction.
   `SemanticRuntimeTest` exercises open/close, forked settings, unsupported macOS JDK21,
   ordinary JAR and physically nested resource streams; actual installed Boot loading is separate.
+- `review/SemanticReviewService.java`, `IjctlClient.java`, `SemanticSkillBundle.java`,
+  `SemanticWorktreeStore.java`, and `src/main/resources/semantic-skills/` - IntelliJ-assisted review
+  execution, native queries, pinned instructions and retained worktrees; see the
+  [semantic-review map](semantic-review.md).
 - `review/CopilotModelDiscovery.java` - Copilot model discovery from the live session model
   catalog (global `models.list`, then help-config fallbacks), cached with refresh-on-open. Tests:
   `CopilotModelDiscoveryTest`, `CopilotModelDiscoverySessionCatalogTest`.
